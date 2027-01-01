@@ -9,7 +9,6 @@ from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
-    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -18,6 +17,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -130,6 +130,13 @@ class MainWindow(QMainWindow):
 
         action("New", self._new_experiment, "Ctrl+N", "Empty bench")
         action("Demo", self._demo_experiment, "Ctrl+D", "Load the demo bench")
+        self.language_button = QToolButton()
+        self.language_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.language_button.setFixedWidth(42)
+        self.language_button.setText("EN" if language() == "zh" else "中文")
+        self.language_button.setToolTip(tr("Switch language"))
+        self.language_button.clicked.connect(self._toggle_language)
+        bar.addWidget(self.language_button)
         bar.addSeparator()
         action("Open", self._open, "Ctrl+O")
         action("Save", self._save, "Ctrl+S")
@@ -156,16 +163,6 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         bar.addWidget(spacer)
-
-        self.language_label = QLabel(tr("Language"))
-        bar.addWidget(self.language_label)
-        self.language_combo = QComboBox()
-        self.language_combo.setToolTip("Language")
-        self.language_combo.addItem(tr("English"), "en")
-        self.language_combo.addItem(tr("Simplified Chinese"), "zh")
-        self.language_combo.setCurrentIndex(1 if language() == "zh" else 0)
-        self.language_combo.currentIndexChanged.connect(self._change_language)
-        bar.addWidget(self.language_combo)
 
         self.run_state = QLabel(tr("PAUSED"))
         self.run_state.setStyleSheet(
@@ -287,19 +284,16 @@ class MainWindow(QMainWindow):
         self.view.fit_contents()
         self._refresh_all()
 
-    def _change_language(self, index: int) -> None:
-        language = self.language_combo.itemData(index)
-        if not language:
-            return
-        set_language(language)
-        self.language_settings.setValue("language", language)
+    def _toggle_language(self) -> None:
+        next_language = "en" if language() == "zh" else "zh"
+        set_language(next_language)
+        self.language_settings.setValue("language", next_language)
         self._retranslate()
 
     def _retranslate(self) -> None:
         self.setWindowTitle(tr("ChemLab v7 - Python reconstruction"))
-        self.language_label.setText(tr("Language"))
-        self.language_combo.setItemText(0, tr("English"))
-        self.language_combo.setItemText(1, tr("Simplified Chinese"))
+        self.language_button.setText("EN" if language() == "zh" else "中文")
+        self.language_button.setToolTip(tr("Switch language"))
         for key, act in self.actions.items():
             act.setText(tr("Pause" if key == "Run" and self.running else key))
             if self.action_tips[key]:

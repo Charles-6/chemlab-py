@@ -18,7 +18,7 @@ TEXT = {
     "Stable elements and isotope data": "\u7a33\u5b9a\u5143\u7d20\u4e0e\u540c\u4f4d\u7d20\u6570\u636e",
     "Open the analytical instruments": "\u6253\u5f00\u5206\u6790\u4eea\u5668", "Run a JSON experiment script": "\u8fd0\u884c JSON \u5b9e\u9a8c\u811a\u672c",
     "PAUSED": "\u5df2\u6682\u505c", "RUNNING": "\u8fd0\u884c\u4e2d", "Language": "\u8bed\u8a00",
-    "Simplified Chinese": "\u7b80\u4f53\u4e2d\u6587", "Grid on": "\u7f51\u683c\uff1a\u5f00", "Grid off": "\u7f51\u683c\uff1a\u5173",
+    "Switch language": "\u5207\u6362\u8bed\u8a00", "Simplified Chinese": "\u7b80\u4f53\u4e2d\u6587", "Grid on": "\u7f51\u683c\uff1a\u5f00", "Grid off": "\u7f51\u683c\uff1a\u5173",
     "Port markers on": "\u7aef\u53e3\u6807\u8bb0\uff1a\u5f00", "Port markers off": "\u7aef\u53e3\u6807\u8bb0\uff1a\u5173",
     "Library shown": "\u5df2\u663e\u793a\u8bd5\u5242\u5e93", "Library hidden": "\u5df2\u9690\u85cf\u8bd5\u5242\u5e93",
     "Lab environment shown": "\u5df2\u663e\u793a\u5b9e\u9a8c\u5ba4\u73af\u5883", "Lab environment hidden": "\u5df2\u9690\u85cf\u5b9e\u9a8c\u5ba4\u73af\u5883",
