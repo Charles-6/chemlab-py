@@ -15,7 +15,7 @@ import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-LOG = Path.home() / ".chemlab" / "launcher.log"
+LOG = Path.home() / ".chemlab_v6" / "launcher.log"
 
 
 def _open_log():

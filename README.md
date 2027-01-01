@@ -1,8 +1,10 @@
-# ChemLab Studio — 按重构计划重写的 Python 桌面版
+# ChemLab v6 — 按重构计划重写的 Python 桌面版
 
-从原始的 `2d_chemistry_lab_simulator.tsx`（1428 行单文件 React）重新出发，按
-`D:\desk-work\重构计划.txt` 的分层架构和五个里程碑逐步实现。**不是把 JSX 翻译成 Python**，
+从最新的 `chem-lab-by-GPT-v6`（1545 行单文件 React，器皿目录扩到 **74 种**）重新出发，按
+`D:\desk-work\重构计划.txt` 的分层架构和五个里程碑实现。**不是把 JSX 翻译成 Python**，
 而是把"化学引擎 / 器皿模型 / 工作台编辑器 / 集中实验状态"拆成可以独立测试的模块。
+
+本目录是 v6 的重构版（`D:\work\chemlab_v6`），早期版本仍保留在 `D:\work\chemlab`。
 
 ![工作台](shots/01_bench.png)
 
@@ -12,7 +14,7 @@
 
 ### Windows 双击启动（不弹终端）
 
-桌面上有一个 **ChemLab Studio** 快捷方式，指向 `pythonw.exe + chemlab_launcher.pyw`：
+桌面上有一个 **ChemLab v6 Studio** 快捷方式，指向 `pythonw.exe + chemlab_launcher.pyw`：
 
 * 双击直接出主窗口，**不会出现控制台窗口**；关闭窗口即退出进程，也不留终端；
 * 图标取自 `assets\icon_source.png`（原图 `化学实验APP图标设计.png`），
@@ -31,12 +33,12 @@ python tools\make_icon.py
 powershell -ExecutionPolicy Bypass -File tools\make_shortcut.ps1
 ```
 
-* 启动失败时会弹出错误框，并把 traceback 写进 `%USERPROFILE%\.chemlab\launcher.log`。
+* 启动失败时会弹出错误框，并把 traceback 写进 `%USERPROFILE%\.chemlab_v6\launcher.log`。
 
 ### 命令行
 
 ```bat
-cd D:\work\chemlab
+cd D:\work\chemlab_v6
 python main.py                 :: 打开演示台面（有控制台）
 python main.py --empty         :: 空白台面
 python main.py --load lab.json :: 打开实验
@@ -64,7 +66,7 @@ python tools\shots.py shots
 | --- | --- | --- |
 | Application UI | `ui/main_window.py`、`ui/theme.py` | 三栏布局、工具栏、状态栏、仿真时钟 |
 | Workbench | `ui/workbench.py`、`ui/items.py` | QGraphicsView 画布、网格、吸附、对齐、缩放/平移、小地图 |
-| Apparatus | `chemcore/apparatus.py`、`chemcore/catalog.py` | 23 种器皿、显式**端口**、连接、几何锚点 |
+| Apparatus | `chemcore/apparatus.py`、`chemcore/catalog.py` | 74 种器皿、显式**端口**、连接、几何锚点 |
 | Chemistry engine | `chemcore/equilibrium.py`、`reactions.py`、`chemistry.py` | 电荷平衡、Ksp、反应注册表、物料守恒 |
 | Simulation engine | `chemcore/simulation.py` | 传热、沸腾蒸发、流动、压力与泄压 |
 | Central experiment state | `chemcore/experiment.py` | 单一事实来源、命令、撤销/重做、JSON 存档 |
@@ -79,7 +81,7 @@ chemlab/
 ├── main.py
 ├── chemcore/
 │   ├── species.py        31 种物种、6 组酸碱体系、Ksp、亨利常数
-│   ├── catalog.py        18 种试剂（配液配方）+ 23 种器皿 + 端口定义
+│   ├── catalog.py        18 种试剂（配液配方）+ 74 种器皿 + 端口定义
 │   ├── apparatus.py      端口锚点/连接/兼容性
 │   ├── vessel.py         摩尔 + 体积 + 温度的实例状态
 │   ├── equilibrium.py    电荷平衡 + 弱酸弱碱 + 沉淀
@@ -222,22 +224,26 @@ steps:
 
 ## 6. 试剂与器皿目录
 
-与原始 TSX 完全对齐：**18 种试剂、19 种器皿**全部在列（名称按原文件还原，包括
-`Multi-Neck Flask (1–10)`、`Analytical Balance (0.00g)`、`Glass Thermometer (°C)`），
-另外保留重构过程中新增的 4 件器皿。
+与 v6 源文件对齐：**18 种试剂、74 种器皿**，名称、容量、尺寸、类别均按源文件录入。
+器皿覆盖 13 个类别：glassware / volumetric / thermal / sealing / transfer / measuring /
+prep / filtration / separation / storage / supports / tools / gas_handling。
 
-| 类别 | 内容 |
+| 类别 | 代表器皿 |
 | --- | --- |
-| 试剂 | 2 溶剂（水、乙醇）· 3 酸（HCl、H₂SO₄、HNO₃）· 2 碱（NaOH、NH₃）· 4 盐溶液（CuSO₄、KMnO₄、AgNO₃、FeCl₃）· 1 指示剂（酚酞）· 3 金属（Zn、Cu、Fe）· 3 固体盐（NaHCO₃、CaCO₃、MnO₂） |
-| 器皿（原有 19） | 烧杯、锥形瓶、多颈瓶、容量瓶、量筒、滴定管、移液管、试管、保温瓶、冷凝管、本生灯、玻璃塞、橡胶塞、导气管、蠕动泵、天平、温度计、压力表、研钵 |
-| 器皿（新增 4） | 分液漏斗、蒸馏头、pH 计、功能性晾板 |
+| 玻璃器皿 | 烧杯、锥形瓶、多颈瓶、多颈二口瓶、佛罗伦萨瓶、梨形瓶、试管、沸腾管、培养皿、表面皿、结晶皿、钟罩、安瓿 |
+| 容量/计量 | 容量瓶、量筒、滴定管、刻度/容量/巴斯德移液管、称量瓶、比色皿、量气管、内氏比色管、比重瓶、比重计 |
+| 热学/蒸馏 | 保温瓶、Liebig/Allihn/Graham 冷凝管、蒸馏头、真空接管、温度计接管、Dean-Stark 分水器、蒸馏瓶、坩埚 |
+| 过滤/分离 | 过滤漏斗、布氏漏斗、抽滤瓶、分液漏斗、恒压滴液漏斗、层析柱、索氏提取器、色谱展开缸 |
+| 储存/气体 | 试剂瓶、滴瓶、干燥器、洗气瓶、气体鼓泡器、气体注射器、发酵锁、玻璃抽滤瓶、基普发生器 |
+| 支架/工具 | 铁架台、三爪夹、铁圈+石棉网、玻璃搅拌棒、数字探头、显微镜载玻片 |
 
-左侧栏也恢复了原版的操作方式：试剂的**分类按钮**（All/Acid/Base/Salt/Metal/Solvent/Indicator）、
-器皿的**批量放置**（1×/2×/5×/10×）和**多颈瓶颈数滑块**（1–10）。
+左侧栏把 74 项按类别过滤 + 搜索，双击放置；批量放置（1×/2×/5×/10×）与多颈瓶
+颈数滑块（1–10）沿用原版。新增的器皿用形状族（瓶/皿/漏斗/罐/管/冷凝器/注射器/支架）
+参数化绘制，既能区分轮廓又不依赖 74 段手写路径。
 
 ---
 
-## 6. 与计划建议的逐条对照
+## 7. 与计划建议的逐条对照
 
 | 计划建议 | 实现情况 |
 | --- | --- |
@@ -246,9 +252,9 @@ steps:
 | 反应注册表而非硬编码条件 | ✅ `reactions.RULES`，新增反应只需加一条数据 |
 | 事件式更新而非全量重绘 | ✅ `Experiment.subscribe`，Qt 定时器只刷新变化的器皿 |
 | JSON 实验文件 | ✅ `Experiment.save/load`，含器皿、连接、设置、命令历史 |
-| 质量/体积/化学计量单元测试 | ✅ 75 个测试 |
+| 质量/体积/化学计量单元测试 | ✅ 87 个测试 |
 | 显式源/目标转移 | ✅ `Experiment.transfer(source, target, mL)` |
-| 显式端口/连接 | ✅ 23 种器皿、30+ 端口，liquid/gas/thermal 分类，只能同类相连 |
+| 显式端口/连接 | ✅ 74 种器皿、60+ 端口，liquid/gas/thermal 分类，只能同类相连 |
 | 加热/冷却模型 | ✅ 热容、加热功率、散热、Dewar 绝热 |
 | 流动仿真 | ✅ 液位差连通器 + 蠕动泵 |
 | 实验历史（撤销/重做/回放） | ✅ 快照撤销 80 步 + 命令历史 + 事件日志 |
@@ -338,13 +344,13 @@ CI 配置在 `.github/workflows/ci.yml`：装依赖 → 75 个测试 → 无头�
 | --- | --- |
 | 实验室环境可视化 | 参照三张真实实验室照片，用**平涂 2D** 重画：蓝框玻璃门器皿柜、黑色环氧台面 + 白色柜体、鹅颈水龙头、红/黑气阀、两层玻璃试剂架（带 HCl/NaOH/HNO₃/H₂O 标签）、N₂ 钢瓶、带黑框与 sash 的通风橱、吊灯、警示牌，以及**吊柜下方的暖色操作灯带**；工具栏 `Lab`（Ctrl+Shift+L）开关，`Fit` 一键看整个实验室 |
 | 倒液动画与液滴 | `ui/effects.py` 的 `StreamEffect`：二次贝塞尔液流 + 沿曲线运动的液滴，转移/加料时由实验事件触发；液面在搅动后按正弦衰减晃动（`Vessel.agitation`） |
-| 更多器皿 | 分液漏斗（梨形+旋塞+滴嘴）、蒸馏头（带侧臂与温度计接口）、pH 计（探针联动、实时 pH 显示）、**功能性晾板**（4 个位置，器皿拖到上面会自动对齐到空位并立在搁板上），器皿总数 19 → 23 |
+| 更多器皿 | v6 目录 19 → **74 种**：过滤/分离/储存/支架/工具/气体处理全部补齐；新增器皿按形状族参数化绘制，探头联动实时 pH/温度，支架类不参与液体计算 |
 | 截图回归进 CI | `tools/regression.py`：4 个固定场景、numpy 加速逐字节比较、`--update` 生成基线；`.github/workflows/ci.yml` 串起测试、无头渲染、回归与脚本 |
 | YAML 脚本 + 课堂评分 | `chemcore/yamlite.py`（内置 YAML 子集解析，无 PyYAML 依赖）、`points` 评分、`examples/carbonate_demo.yaml`、报告输出 `score 25/25 (100%)` |
 
 ![新器皿](shots/10_new_apparatus.png)
 ![实验室全景](shots/11_lab_overview.png)
-![功能性晾板](shots/12_drying_rack.png)
+![v6 器皿墙](shots/12_catalog_shelf.png)
 
 ### 剩下的可选方向
 

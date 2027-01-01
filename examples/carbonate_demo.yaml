@@ -1,0 +1,48 @@
+# Carbonate + acid — classroom version.
+# The first 10 mL of 1 M HCl is the limiting reagent: only 5 mmol of the
+# carbonate can dissolve, CO2 is released and the pH climbs out of the acid range.
+name: Carbonate + acid (graded)
+description: Dispense hydrochloric acid, add calcium carbonate, let it react and check the three observable outcomes. Each expectation is worth 5 points.
+
+steps:
+  - action: spawn
+    apparatus: erlenmeyer_250
+    x: 420
+    y: 360
+
+  - action: add
+    reagent: hcl
+    amount: 10
+    molarity: 1.0
+
+  - action: expect
+    ph_below: 2.0
+    message: the acid solution is strongly acidic
+    points: 5
+
+  - action: add
+    reagent: caco3
+    amount: 1.0
+
+  - action: wait
+    seconds: 6
+
+  - action: expect
+    gas_above: 0.002
+    message: carbon dioxide was evolved
+    points: 5
+
+  - action: expect
+    ph_between: [3, 8]
+    message: the acid was consumed and the pH rose
+    points: 5
+
+  - action: expect
+    solid_below: 0.6
+    message: part of the carbonate dissolved
+    points: 5
+
+  - action: expect
+    solid_above: 0.3
+    message: excess carbonate remains because the acid was limiting
+    points: 5

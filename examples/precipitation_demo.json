@@ -1,0 +1,13 @@
+{
+  "name": "Silver chloride precipitation",
+  "description": "Mix excess silver nitrate with hydrochloric acid; the AgCl solubility product removes essentially all chloride from solution and silver stays in excess.",
+  "steps": [
+    { "action": "spawn", "apparatus": "test_tube", "x": 380, "y": 320 },
+    { "action": "add", "reagent": "agno3", "amount": 10, "molarity": 0.1 },
+    { "action": "add", "reagent": "hcl", "amount": 5, "molarity": 0.1 },
+    { "action": "wait", "seconds": 1 },
+    { "action": "expect", "precipitate": "agcl(s)", "message": "AgCl formed" },
+    { "action": "expect", "concentration_above": { "ag+": 0.01 }, "message": "silver stays in excess" },
+    { "action": "expect", "ph_between": [1, 7], "message": "silver nitrate solution is near neutral" }
+  ]
+}

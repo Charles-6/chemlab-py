@@ -1,0 +1,14 @@
+{
+  "name": "Carbonate + acid",
+  "description": "Add 10 mL of 1 M HCl to a flask, then 1 g of CaCO3. The acid is the limiting reagent: the carbonate is only partly consumed, CO2 is evolved and the pH rises.",
+  "steps": [
+    { "action": "spawn", "apparatus": "erlenmeyer_250", "x": 420, "y": 320 },
+    { "action": "add", "reagent": "hcl", "amount": 10, "molarity": 1.0 },
+    { "action": "expect", "ph_below": 2.0, "message": "strong acid solution" },
+    { "action": "add", "reagent": "caco3", "amount": 1.0 },
+    { "action": "wait", "seconds": 6 },
+    { "action": "expect", "gas_above": 0.002, "message": "CO2 evolved" },
+    { "action": "expect", "ph_between": [3, 8], "message": "acid consumed, pH rose" },
+    { "action": "expect", "solid_below": 0.6, "message": "part of the carbonate dissolved" }
+  ]
+}
