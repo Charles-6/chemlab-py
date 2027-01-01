@@ -72,8 +72,9 @@ def _liquid(painter: QPainter, type_id: str, rect: QRectF, state, time_s: float,
     path = glass.liquid_path(type_id, rect.width(), rect.height(), state.fill_ratio)
     if path.isEmpty():
         return
-    colour = QColor(*state.colour)
-    colour.setAlphaF(min(0.86, max(0.18, state.opacity)))
+    phenomena = state.phenomena
+    colour = QColor(*phenomena.colour)
+    colour.setAlphaF(min(0.86, max(0.18, phenomena.opacity)))
     painter.setPen(Qt.NoPen)
     painter.setBrush(colour)
     painter.drawPath(path)
@@ -96,6 +97,7 @@ def _liquid(painter: QPainter, type_id: str, rect: QRectF, state, time_s: float,
     pen.setWidthF(0.9)
     painter.setPen(pen)
     painter.setBrush(Qt.NoBrush)
+    agitation = max(agitation, phenomena.surface_wobble)
     if agitation > 0.02:
         wave = QPolygonF()
         steps = 26
@@ -109,7 +111,7 @@ def _liquid(painter: QPainter, type_id: str, rect: QRectF, state, time_s: float,
             QPointF(rect.left() + 2, surface_y), QPointF(rect.right() - 2, surface_y)
         )
 
-    if state.effervescing or state.boiling:
+    if phenomena.bubbles.active:
         _bubbles(painter, type_id, rect, state, time_s)
 
 
@@ -124,23 +126,25 @@ def _bubbles(painter: QPainter, type_id: str, rect: QRectF, state, time_s: float
     painter.save()
     painter.setClipPath(path)
     painter.setPen(Qt.NoPen)
-    count = 9 if state.boiling else 6
-    speed = 34.0 if state.boiling else 22.0
-    for index in range(count):
-        travel = (time_s * speed + index * 17.0) % max(1.0, height)
+    bubbles = state.phenomena.bubbles
+    for index in range(bubbles.count):
+        travel = (time_s * bubbles.speed + index * 17.0) % max(1.0, height)
         x = rect.left() + 4 + ((index * 37 + 11) % max(1, int(rect.width() - 8)))
         y = rect.bottom() - 4 - travel
-        radius = 1.6 if index % 3 else 2.4
+        radius = (1.6 if index % 3 else 2.4) * (0.85 + 0.25 * bubbles.strength)
         painter.setBrush(QColor(255, 255, 255, 190))
         painter.drawEllipse(QPointF(x, y), radius, radius)
     painter.restore()
 
 
 def _sediment(painter: QPainter, type_id: str, rect: QRectF, state) -> None:
-    if state is None or state.solid_mass_g <= 0:
+    if state is None or state.phenomena.sediment_mass_g <= 0:
         return
     path = glass.glass_path(type_id, rect.width(), rect.height())
-    thickness = max(2.0, min(rect.height() * 0.13, 3.0 + math.sqrt(state.solid_mass_g) * 3.2))
+    thickness = max(
+        2.0,
+        min(rect.height() * 0.13, 3.0 + math.sqrt(state.phenomena.sediment_mass_g) * 3.2),
+    )
     base = rect.bottom() - 3
     mound = QPainterPath()
     mound.moveTo(rect.left(), base)
@@ -175,9 +179,9 @@ def _graduations(painter: QPainter, type_id: str, rect: QRectF) -> None:
 
 
 def _steam(painter: QPainter, rect: QRectF, state, time_s: float) -> None:
-    if state is None or state.temp_c < 70 or state.volume_ml <= 0:
+    if state is None or state.phenomena.steam <= 0:
         return
-    intensity = 1.0 if state.boiling else 0.55
+    intensity = state.phenomena.steam
     painter.setPen(Qt.NoPen)
     for index in range(4):
         rise = (time_s * 26 + index * 15) % 44

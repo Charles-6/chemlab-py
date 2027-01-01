@@ -51,18 +51,26 @@ def heat_capacity(experiment, vessel) -> float:
 def _heat(experiment, dt: float) -> None:
     burners = [v for v in experiment.vessels if v.definition.is_heater]
     for vessel in experiment.vessels:
-        if not vessel.holds_liquid or vessel.volume_ml <= 0:
+        if not vessel.contents:
             continue
+        has_liquid = vessel.holds_liquid and vessel.volume_ml > 0
         watts = 0.0
         if burners and not vessel.sealed:
             for burner in burners:
                 if _in_flame(vessel, burner):
                     watts += BURNER_WATTS
                     break
+        if not has_liquid:
+            # A dry vessel with solid/gas contents can be heated much hotter
+            # than water; this is what makes combustion experiments possible.
+            watts *= 5.0
         capacity = max(1.0, heat_capacity(experiment, vessel))
         loss = LOSS_W_PER_K * vessel.definition.insulation * (vessel.temp_c - AMBIENT_C)
         delta = (watts - loss) * dt / capacity
-        ceiling = 100.0 if not vessel.sealed else 135.0
+        if has_liquid or vessel.sealed:
+            ceiling = 100.0 if not vessel.sealed else 135.0
+        else:
+            ceiling = 700.0
         vessel.temp_c = max(AMBIENT_C, min(ceiling, vessel.temp_c + delta))
 
         if vessel.temp_c >= BOILING_C and not vessel.sealed:

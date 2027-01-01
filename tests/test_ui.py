@@ -37,9 +37,11 @@ def window(qapp):
 
 
 def test_window_builds_scene_items(window):
+    from chemcore.catalog import REAGENTS
+
     assert len(window.scene.vessel_items) == 2
     assert window.inspector.values["ph"].text() not in ("", "-")
-    assert window.library.reagent_list.count() == 18
+    assert window.library.reagent_list.count() == len(REAGENTS)
 
 
 def test_grabbing_the_window_produces_a_png(window, qapp, tmp_path: Path):
@@ -140,15 +142,18 @@ def test_new_apparatus_are_available(window, qapp):
 
 
 def test_category_chips_filter_the_reagent_list(window, qapp):
+    from chemcore.catalog import REAGENTS
+
     panel = window.library
-    assert panel.reagent_list.count() == 18
+    assert panel.reagent_list.count() == len(REAGENTS)
+    acid_count = sum(1 for r in REAGENTS if r.category == "acid")
     panel.category_buttons["acid"].click()
     qapp.processEvents()
-    assert panel.reagent_list.count() == 3          # HCl, H2SO4, HNO3
-    assert "3 reagents" in panel.category_count.text()
+    assert panel.reagent_list.count() == acid_count
+    assert f"{acid_count} reagents" in panel.category_count.text()
     panel.category_buttons["all"].click()
     qapp.processEvents()
-    assert panel.reagent_list.count() == 18
+    assert panel.reagent_list.count() == len(REAGENTS)
 
 
 def test_apparatus_controls_pass_count_and_necks(window, qapp):
@@ -229,3 +234,62 @@ def test_apparatus_category_filter_and_search(window, qapp):
     qapp.processEvents()
     assert panel.apparatus_list.count() == 1
     panel.apparatus_search.clear()
+
+
+def test_element_filter_restricts_to_compounds_containing_that_element(window, qapp):
+    from PySide6.QtCore import Qt
+
+    from chemcore.catalog import REAGENTS, reagent as reagent_definition
+    from chemcore.formula import elements_in
+
+    panel = window.library
+    index = panel.element_filter.findText("Fe · Iron")
+    assert index > 0
+    panel.element_filter.setCurrentIndex(index)
+    qapp.processEvents()
+    count = panel.reagent_list.count()
+    assert 1 <= count < len(REAGENTS)
+    for row in range(count):
+        reagent_id = panel.reagent_list.item(row).data(Qt.UserRole)
+        assert "Fe" in elements_in(reagent_definition(reagent_id).formula)
+    panel.element_filter.setCurrentIndex(0)
+    qapp.processEvents()
+
+
+def test_elements_dialog_lists_all_stable_elements(qapp):
+    from ui.elements_dialog import ElementsDialog
+
+    dialog = ElementsDialog()
+    assert dialog.table.rowCount() == 81
+    dialog.search.setText("iron")
+    qapp.processEvents()
+    visible = [
+        dialog.table.item(row, 1).text()
+        for row in range(dialog.table.rowCount())
+        if not dialog.table.isRowHidden(row)
+    ]
+    assert "Fe" in visible
+    dialog.search.setText("lanthanide")
+    qapp.processEvents()
+    from chemcore.elements import ELEMENTS
+
+    rows = {element.symbol: index for index, element in enumerate(ELEMENTS)}
+    assert dialog.table.isRowHidden(rows["Mn"]) is True
+    assert dialog.table.isRowHidden(rows["La"]) is False
+    dialog.close()
+
+
+def test_selecting_a_reagent_sets_its_stock_molarity(qapp, window):
+    from PySide6.QtCore import Qt
+
+    panel = window.library
+    target = None
+    for row in range(panel.reagent_list.count()):
+        item = panel.reagent_list.item(row)
+        if item.data(Qt.UserRole) == "hno3_conc":
+            target = item
+            break
+    assert target is not None
+    panel.reagent_list.setCurrentItem(target)
+    qapp.processEvents()
+    assert panel.molarity.value() == pytest.approx(14.0)

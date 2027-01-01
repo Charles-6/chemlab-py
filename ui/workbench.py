@@ -43,6 +43,10 @@ class WorkbenchScene(QGraphicsScene):
         self.setSceneRect(0, 0, SCENE_W, SCENE_H)
         self.vessel_items: dict[str, VesselItem] = {}
         self.connection_items: dict[str, ConnectionItem] = {}
+        # Removed QGraphicsItems stay alive for the scene's lifetime.  Letting
+        # Python delete them immediately can leave a paint/event in flight on
+        # the offscreen Qt platform and abort the process.
+        self._retired_items: list = []
         self.guides: list[tuple[str, float]] = []
         self.rubber = RubberBandItem()
         self.addItem(self.rubber)
@@ -59,6 +63,7 @@ class WorkbenchScene(QGraphicsScene):
             if vessel_id not in alive:
                 item = self.vessel_items.pop(vessel_id)
                 self.removeItem(item)
+                self._retired_items.append(item)
         for vessel in experiment.vessels:
             item = self.vessel_items.get(vessel.id)
             if item is None:
@@ -74,6 +79,7 @@ class WorkbenchScene(QGraphicsScene):
             if connection_id not in connection_ids:
                 item = self.connection_items.pop(connection_id)
                 self.removeItem(item)
+                self._retired_items.append(item)
         for connection in experiment.connections:
             item = self.connection_items.get(connection.id)
             if item is None:
@@ -110,7 +116,7 @@ class WorkbenchScene(QGraphicsScene):
         target = self.experiment.get(target_id)
         if source is None or target is None:
             return
-        colour = target.state.colour if target.state else (150, 190, 220)
+        colour = target.state.phenomena.colour if target.state else (150, 190, 220)
         effect = StreamEffect(self._mouth(source), self._mouth(target), colour, arc=56.0)
         self.effects.append(effect)
         self.addItem(effect)
@@ -119,7 +125,7 @@ class WorkbenchScene(QGraphicsScene):
         vessel = self.experiment.get(vessel_id)
         if vessel is None:
             return
-        colour = vessel.state.colour if vessel.state else (150, 190, 220)
+        colour = vessel.state.phenomena.colour if vessel.state else (150, 190, 220)
         head = self._mouth(vessel)
         effect = StreamEffect(
             QPointF(head.x(), head.y() - 44), head, colour,
@@ -738,7 +744,7 @@ class MiniMap(QWidget):
         for vessel in scene.experiment.vessels:
             colour = QColor(148, 163, 184)
             if vessel.state is not None:
-                colour = QColor(*vessel.state.colour)
+                colour = QColor(*vessel.state.phenomena.colour)
             painter.setPen(QPen(T.BORDER, 2 / max(scale, 0.01)))
             painter.setBrush(colour)
             painter.drawRoundedRect(

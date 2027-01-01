@@ -118,10 +118,13 @@ class VesselItem(QGraphicsObject):
         vessel = self.vessel
         if vessel is not None and vessel.state is not None:
             state = vessel.state
+            intensity = state.phenomena.reaction_intensity
+            intensity_line = f"\nReaction: {intensity.value}" if intensity else ""
             self.setToolTip(
                 f"{vessel.label}\n"
                 f"{state.volume_ml:.1f} mL  pH {state.ph_label}\n"
                 f"{state.temp_c:.1f} C  {state.pressure_kpa:.0f} kPa"
+                f"{intensity_line}"
             )
         self.update()
         super().hoverEnterEvent(event)

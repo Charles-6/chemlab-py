@@ -205,3 +205,59 @@ def formula(species_id: str) -> str:
 
 def charge(species_id: str) -> int:
     return SPECIES[species_id].charge
+
+
+# ---------------------------------------------------------------------------
+# generated inorganic data (v7): 80 stable elements + common compounds
+# ---------------------------------------------------------------------------
+from .formula import molar_mass as _formula_mass  # noqa: E402
+from .inorganic import NEW_ACID_SYSTEMS, NEW_SPECIES  # noqa: E402
+
+_PHASE_BY_TAG = {"aq": Phase.AQ, "s": Phase.SOLID, "l": Phase.LIQUID, "g": Phase.GAS}
+
+for _record in NEW_SPECIES:
+    (_sid, _formula, _name, _tag, _charge, _color, _epsilon, _density, _hazard) = _record
+    if _sid in SPECIES:
+        continue
+    SPECIES[_sid] = Species(
+        _sid, _formula, _name, _formula_mass(_formula), _charge,
+        _PHASE_BY_TAG[_tag], _color, _epsilon, _density, _hazard,
+    )
+
+SYSTEMS = SYSTEMS + tuple(
+    AcidBaseSystem(_system_id, tuple(_species_ids), tuple(_pka))
+    for _system_id, _species_ids, _pka in NEW_ACID_SYSTEMS
+)
+SYSTEM_BY_ID = {s.id: s for s in SYSTEMS}
+SYSTEM_MEMBERSHIP = {}
+for _system in SYSTEMS:
+    for _index, _species_id in enumerate(_system.species):
+        SYSTEM_MEMBERSHIP[_species_id] = (_system.id, _index)
+
+GASES = frozenset(sid for sid, sp in SPECIES.items() if sp.phase is Phase.GAS)
+HENRY.update({
+    "co2": 3.4e-4,
+    "h2": 7.8e-6,
+    "o2": 1.3e-5,
+    "n2": 6.4e-6,
+    "so2": 1.2e-2,
+    "h2s": 1.0e-3,
+    "nh3": 5.8e-4,
+    "cl2": 9.0e-4,
+})
+
+# ---------------------------------------------------------------------------
+# v7.1 additions: aqueous halogens and complex ions used by the reaction rules
+# ---------------------------------------------------------------------------
+_EXTRA_SPECIES = (
+    ("br2", "Br2", "Bromine (aq)", 0, (198, 83, 30), 2.0),
+    ("i2", "I2", "Iodine (aq)", 0, (120, 40, 130), 8.0),
+    ("ag(nh3)2+", "Ag(NH3)2", "Silver diammine", 1, None, 0.0),
+    ("cu(nh3)4", "Cu(NH3)4", "Tetraamminecopper(II)", 2, (25, 80, 180), 400.0),
+    ("fescn2+", "FeSCN", "Thiocyanatoiron(III)", 2, (200, 30, 30), 1500.0),
+)
+for _sid, _formula, _name, _charge, _color, _epsilon in _EXTRA_SPECIES:
+    SPECIES[_sid] = Species(
+        _sid, _formula, _name, _formula_mass(_formula), _charge, Phase.AQ,
+        _color, _epsilon,
+    )

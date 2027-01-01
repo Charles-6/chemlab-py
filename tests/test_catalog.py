@@ -56,7 +56,7 @@ V6_APPARATUS = 74
 def test_all_original_reagents_are_present():
     names = {reagent.name for reagent in REAGENTS}
     assert ORIGINAL_REAGENTS <= names
-    assert len(REAGENTS) == 18
+    assert len(REAGENTS) == 686
 
 
 def test_all_original_apparatus_are_present():

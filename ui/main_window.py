@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from chemcore.experiment import DEFAULT_SAVE, Experiment
 
 from . import theme as T
+from .elements_dialog import ElementsDialog
 from .instruments import InstrumentsDialog
 from .items import RubberBandItem
 from .panels import InspectorPanel, LibraryPanel
@@ -71,7 +72,7 @@ QLabel#sectionTitle {{ color: {T.MUTED.name()}; font-weight: 600; }}
 class MainWindow(QMainWindow):
     def __init__(self, experiment: Experiment | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("ChemLab v6 - Python reconstruction")
+        self.setWindowTitle("ChemLab v7 - Python reconstruction")
         self.resize(1500, 950)
         self.setStyleSheet(STYLE)
 
@@ -138,6 +139,7 @@ class MainWindow(QMainWindow):
         action("Lab", self._toggle_environment, "Ctrl+Shift+L", "Show/hide the lab fixtures")
         action("Library", self._toggle_library, "Ctrl+L")
         bar.addSeparator()
+        action("Elements", self._open_elements, "Ctrl+Shift+E", "Stable elements and isotope data")
         action("Instruments", self._open_instruments, "Ctrl+I", "Open the analytical instruments")
         action("Script", self._open_script, "Ctrl+E", "Run a JSON experiment script")
         action("Screenshot", self._screenshot, "F12")
@@ -247,8 +249,10 @@ class MainWindow(QMainWindow):
         self._last_event = 0
         for item in list(self.scene.vessel_items.values()):
             self.scene.removeItem(item)
+            self.scene._retired_items.append(item)
         for item in list(self.scene.connection_items.values()):
             self.scene.removeItem(item)
+            self.scene._retired_items.append(item)
         self.scene.vessel_items.clear()
         self.scene.connection_items.clear()
         self.scene.removeItem(self.scene.rubber)
@@ -350,6 +354,15 @@ class MainWindow(QMainWindow):
         self.status.showMessage(
             f"Lab environment {'shown' if settings.show_environment else 'hidden'}", 3000
         )
+    def _open_elements(self) -> None:
+        dialog = ElementsDialog(self._filter_library_element, self)
+        dialog.exec()
+
+    def _filter_library_element(self, symbol: str) -> None:
+        self.library.setVisible(True)
+        self.library.tabs.setCurrentIndex(0)
+        self.library.show_element(symbol)
+
     def _open_instruments(self) -> None:
         dialog = InstrumentsDialog(self.experiment, self)
         dialog.exec()

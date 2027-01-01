@@ -20,7 +20,7 @@ from .catalog import APPARATUS_BY_ID, reagent as get_reagent
 from .species import SPECIES, Phase
 from .vessel import Vessel, new_id
 
-DEFAULT_SAVE = Path.home() / ".chemlab_v6" / "experiment.json"
+DEFAULT_SAVE = Path.home() / ".chemlab_v7" / "experiment.json"
 MAX_HISTORY = 80
 
 
@@ -297,13 +297,18 @@ class Experiment:
             vessel_id=vessel.id,
             reagent=reagent_id,
             volume=added,
-            colour=vessel.state.colour if vessel.state else None,
+            colour=vessel.state.phenomena.colour if vessel.state else None,
         )
-        if definition.is_solution:
+        if definition.kind == "solution":
             if added < portion.volume_ml - 1e-9:
                 self.say(f"{vessel.label} is full: added {added:.2f} mL of {definition.name}.")
             else:
                 self.say(f"Added {added:.2f} mL of {definition.name} ({portion_temperature_label(molarity)}).")
+        elif definition.kind == "gas":
+            gas_mmol = sum(portion.mol.values()) * 1000.0
+            self.say(
+                f"Added {amount:.2f} mL of {definition.name} ({gas_mmol:.2f} mmol) to {vessel.label}."
+            )
         else:
             self.say(f"Added {amount:.2f} g of {definition.name} to {vessel.label}.")
         self.add_log("reagent", f"{definition.name} -> {vessel.label}")
@@ -369,7 +374,7 @@ class Experiment:
                 source_id=source.id,
                 target_id=target.id,
                 volume=moved,
-                colour=target.state.colour if target.state else None,
+                colour=target.state.phenomena.colour if target.state else None,
             )
         if moved <= 0:
             self.say("Nothing was transferred.")

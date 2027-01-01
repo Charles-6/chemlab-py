@@ -1,4 +1,4 @@
-"""Reagent and apparatus catalogues, transcribed from the original TSX.
+"""Reagent and apparatus catalogues: the original TSX set plus the v6/v7 additions.
 
 A ``Reagent`` is a *dispensing recipe*, not a chemical: it says what happens
 when you pour N mL of the bottle into a vessel.  Solutions are stored as the
@@ -12,10 +12,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .species import SPECIES, Phase
+from .inorganic import ELEMENT_REAGENT, ELEMENT_SPECIES, NEW_REAGENTS
 
 RGB = tuple[int, int, int]
 
-Kind = Literal["solution", "solid"]
+Kind = Literal["solution", "solid", "gas", "liquid"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,16 +42,30 @@ class Reagent:
         return self.kind == "solution"
 
     @property
+    def is_gas(self) -> bool:
+        return self.kind == "gas"
+
+    @property
     def unit(self) -> str:
-        return "mL" if self.kind == "solution" else "g"
+        if self.kind == "solution":
+            return "mL"
+        if self.kind == "gas":
+            return "mL (gas, 25 C)"
+        return "g"
 
     def portion(self, amount: float, molarity: float | None = None) -> "Portion":
         """Return the material delivered by ``amount`` mL (or g) of this reagent.
 
         ``molarity`` rescales the solute only; the solvent mass is whatever is
         left of the poured mass.  That keeps ``mass == sum(moles * molar mass)``.
+        Gases are dosed in mL at 25 C / 101.325 kPa (molar volume 24.465 L/mol);
+        liquid elements such as Br2 and Hg are weighed in grams like solids.
         """
-        if self.kind == "solid":
+        if self.kind == "gas":
+            moles_gas = max(0.0, amount) / 1000.0 / 24.465
+            mol = {sp: per_mol * moles_gas for sp, per_mol in self.components}
+            return Portion(volume_ml=0.0, mass_g=moles_gas * self.molar_mass, mol=mol)
+        if self.kind in ("solid", "liquid"):
             grams = max(0.0, amount)
             mol = {sp: per_g * grams for sp, per_g in self.components}
             mass = grams
@@ -112,7 +127,7 @@ class ApparatusDef:
 
 
 # ---------------------------------------------------------------------------
-# reagents (18, same set as the TSX)
+# base reagents (18, same set as the TSX); generated inorganic reagents are appended below
 # ---------------------------------------------------------------------------
 REAGENTS: tuple[Reagent, ...] = (
     Reagent(
@@ -223,9 +238,40 @@ REAGENTS: tuple[Reagent, ...] = (
     ),
 )
 
+REAGENTS = REAGENTS + tuple(
+    Reagent(
+        rid, name, formula, category, kind,
+        density=density, stock_molarity=stock, components=tuple(components),
+        solvent=solvent, color=color, opacity=opacity, hazard=hazard,
+        molar_mass=molar_mass or 0.0,
+    )
+    for (rid, name, formula, category, kind, density, stock, components,
+         solvent, color, opacity, hazard, molar_mass) in NEW_REAGENTS
+)
+
+# v7.1 supplementary reagents: concentrated nitric acid (for oxidising-acid and
+# passivation chemistry) and bromine water (for halogen displacement).
+REAGENTS = REAGENTS + (
+    Reagent(
+        "hno3_conc", "Concentrated Nitric Acid (14 M)", "HNO3", "acid", "solution",
+        density=1.42, stock_molarity=14.0, components=(("no3-", 14.0),),
+        solvent="h2o", color=(254, 240, 138), opacity=0.28, hazard="oxidizer",
+        molar_mass=63.01,
+    ),
+    Reagent(
+        "br2_water", "Bromine Water", "Br2", "other", "solution",
+        density=1.0, stock_molarity=0.1, components=(("br2", 0.1),),
+        solvent="h2o", color=(198, 83, 30), opacity=0.35, hazard="toxic",
+        molar_mass=159.81,
+    ),
+)
+
 REAGENT_BY_ID: dict[str, Reagent] = {r.id: r for r in REAGENTS}
 
-CATEGORIES: tuple[str, ...] = ("all", "acid", "base", "salt", "metal", "solvent", "indicator")
+CATEGORIES: tuple[str, ...] = (
+    "all", "acid", "base", "salt", "metal", "nonmetal", "metalloid",
+    "oxide", "hydride", "solvent", "indicator", "other",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +346,7 @@ APPARATUS: tuple[ApparatusDef, ...] = (
         "bunsen", 'Bunsen Burner', "thermal",
         0, 58, 74,
         tare_mass_g=120.0, can_pour=False,
-        ports=(("flame", "thermal"),), heat_capacity_j_per_k=40,
+        ports=(("flame", "thermal"),), heat_capacity_j_per_k=40, is_heater=True,
     ),
     ApparatusDef(
         "glass_plug", 'Ground-Glass Stopper', "sealing",
@@ -709,8 +755,17 @@ APPARATUS_CATEGORIES: tuple[str, ...] = (
 )
 
 
+REAGENT_BY_FORMULA_KIND: dict[tuple[str, str], Reagent] = {}
+for _r in REAGENTS:
+    REAGENT_BY_FORMULA_KIND.setdefault((_r.formula, _r.kind), _r)
+
+
 def reagent(reagent_id: str) -> Reagent:
     return REAGENT_BY_ID[reagent_id]
+
+
+def reagent_by_formula(formula: str, kind: str = "solid") -> Reagent:
+    return REAGENT_BY_FORMULA_KIND[(formula, kind)]
 
 
 def apparatus(type_id: str) -> ApparatusDef:
@@ -723,9 +778,13 @@ def reagents_by_category(category: str) -> tuple[Reagent, ...]:
     return tuple(r for r in REAGENTS if r.category == category)
 
 
-# sanity: every component species must exist
+# sanity: every component species and element mapping must resolve
 for _reagent in REAGENTS:
     for _sp, _ in _reagent.components:
         assert _sp in SPECIES, f"{_reagent.id} -> unknown species {_sp}"
     if _reagent.solvent:
         assert SPECIES[_reagent.solvent].phase is Phase.LIQUID
+for _symbol, _rid in ELEMENT_REAGENT.items():
+    assert _rid in REAGENT_BY_ID, f"element {_symbol} -> unknown reagent {_rid}"
+for _symbol, _sid in ELEMENT_SPECIES.items():
+    assert _sid in SPECIES, f"element {_symbol} -> unknown species {_sid}"

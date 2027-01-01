@@ -1,4 +1,4 @@
-# Create the no-console launcher shortcut for ChemLab v6.
+# Create the no-console launcher shortcut for ChemLab v7.
 #   powershell -ExecutionPolicy Bypass -File tools\make_shortcut.ps1
 #   powershell ... -File tools\make_shortcut.ps1 -StartMenu
 param(
@@ -17,14 +17,14 @@ $icon = Join-Path $ProjectDir "assets\chemlab.ico"
 if (-not (Test-Path $launcher)) { throw "launcher not found: $launcher" }
 
 function New-LauncherShortcut([string]$Folder) {
-    $link = Join-Path $Folder "ChemLab v6 Studio.lnk"
+    $link = Join-Path $Folder "ChemLab v7 Studio.lnk"
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($link)
     $shortcut.TargetPath = $pythonw
     $shortcut.Arguments = '"' + $launcher + '"'
     $shortcut.WorkingDirectory = $ProjectDir
     if (Test-Path $icon) { $shortcut.IconLocation = "$icon,0" }
-    $shortcut.Description = "ChemLab v6 - 2D chemistry lab simulator"
+    $shortcut.Description = "ChemLab v7 - 2D chemistry lab simulator"
     $shortcut.WindowStyle = 1
     $shortcut.Save()
     return $link

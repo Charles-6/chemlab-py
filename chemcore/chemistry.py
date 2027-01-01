@@ -12,17 +12,13 @@ from dataclasses import dataclass
 
 from . import reactions
 from .equilibrium import Equilibrium, solve
+from .phenomena import Phenomena, build_phenomena
 from .species import SPECIES, Phase
 
 R_GAS = 8.314462618
 P_AMBIENT = 101.325
 T_REF_K = 295.15
 OVERPRESSURE_KPA = 180.0
-BOILING_C = 99.0
-
-#: faint blue tint that makes an aqueous column readable on a light bench
-WATER_TINT = (168, 212, 240)
-WATER_TINT_ALPHA = 0.42
 
 
 def water_vapour_kpa(temp_c: float) -> float:
@@ -44,57 +40,46 @@ class VesselState:
     ph: float
     pressure_kpa: float
     gas_mol: float
-    solid_mass_g: float
-    colour: tuple[int, int, int]
-    opacity: float
-    effervescing: bool
-    boiling: bool
     overpressure: bool
     fill_ratio: float
     ionic_strength: float
     notes: tuple[str, ...]
     equilibrium: Equilibrium
+    phenomena: Phenomena
 
     @property
     def has_liquid(self) -> bool:
         return self.volume_ml > 0
 
+    # Compatibility accessors for older callers/tests.  Visual code should
+    # consume ``state.phenomena`` directly; the raw fields remain for scripts.
+    @property
+    def solid_mass_g(self) -> float:
+        return self.phenomena.sediment_mass_g
+
+    @property
+    def colour(self) -> tuple[int, int, int]:
+        return self.phenomena.colour
+
+    @property
+    def opacity(self) -> float:
+        return self.phenomena.opacity
+
+    @property
+    def effervescing(self) -> bool:
+        return self.phenomena.bubbles.active and not self.phenomena.boiling
+
+    @property
+    def boiling(self) -> bool:
+        return self.phenomena.boiling
+
+    @property
+    def reaction_intensity(self):
+        return self.phenomena.reaction_intensity
+
     @property
     def ph_label(self) -> str:
         return f"{self.ph:.2f}" if self.has_liquid else "n/a"
-
-
-# ---------------------------------------------------------------------------
-# colour
-# ---------------------------------------------------------------------------
-def colour_of(equilibrium: Equilibrium, *, has_liquid: bool) -> tuple[tuple[int, int, int], float]:
-    """Beer-Lambert style blend of every coloured solute.
-
-    Absorbance A = eps * c (1 cm path).  Each solute contributes opacity
-    ``1 - 10^-A`` and the colours composite in sequence, so diluting a dye
-    fades it instead of averaging it towards grey.
-    """
-    if not has_liquid:
-        return (WATER_TINT), 0.0
-
-    colour = WATER_TINT
-    alpha = WATER_TINT_ALPHA
-    for species_id, c in equilibrium.concentrations.items():
-        species = SPECIES[species_id]
-        if species.color is None or species.epsilon <= 0 or c <= 0:
-            continue
-        absorbance = species.epsilon * c
-        weight = 1.0 - 10.0 ** (-min(absorbance, 6.0))
-        if weight <= 1e-4:
-            continue
-        r, g, b = species.color
-        colour = (
-            int(colour[0] + (r - colour[0]) * weight),
-            int(colour[1] + (g - colour[1]) * weight),
-            int(colour[2] + (b - colour[2]) * weight),
-        )
-        alpha = alpha + (1.0 - alpha) * weight * 0.92
-    return colour, min(0.97, alpha)
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +109,7 @@ def reconcile(vessel, dt: float = 0.0) -> VesselState:
     grind = 2.5 if getattr(vessel, "ground", False) else 1.0
     report = reactions.ReactionReport()
 
-    if dt > 0 and vessel.volume_ml > 0 and vessel.contents:
+    if dt > 0 and vessel.contents:
         previous = vessel.state
         if previous is not None:
             ph = previous.ph
@@ -134,7 +119,8 @@ def reconcile(vessel, dt: float = 0.0) -> VesselState:
             ph = eq.ph
             capacity = eq.proton_capacity_mol
         report = reactions.apply(
-            vessel.contents, vessel.volume_ml, ph, capacity, dt, grind
+            vessel.contents, vessel.volume_ml, ph, capacity, dt, grind,
+            temperature_c=vessel.temp_c,
         )
 
     equilibrium = solve(vessel.contents, vessel.volume_ml, vessel.temp_c)
@@ -145,17 +131,24 @@ def reconcile(vessel, dt: float = 0.0) -> VesselState:
         for species_id, mol in equilibrium.amounts.items()
         if mol > 1e-12
     }
+    # Ksp solids outside the equilibrium solver (BaSO4, PbI2, CaC2O4,
+    # Ag2CrO4, ...) precipitate immediately when their ion product is exceeded.
+    for _ in range(4):
+        events = reactions.precipitate(vessel.contents, vessel.volume_ml)
+        if not events:
+            break
+        report.events.extend(events)
+        equilibrium = solve(vessel.contents, vessel.volume_ml, vessel.temp_c)
+        vessel.contents = {
+            species_id: mol
+            for species_id, mol in equilibrium.amounts.items()
+            if mol > 1e-12
+        }
 
     gas_mol = sum(
         mol for species_id, mol in vessel.contents.items()
         if SPECIES[species_id].phase is Phase.GAS
     )
-    solid_mass = sum(
-        mol * SPECIES[species_id].molar_mass
-        for species_id, mol in vessel.contents.items()
-        if SPECIES[species_id].phase is Phase.SOLID
-    )
-    colour, opacity = colour_of(equilibrium, has_liquid=vessel.volume_ml > 0)
     pressure = pressure_kpa(
         gas_mol, vessel.volume_ml, vessel.max_volume_ml, vessel.temp_c, vessel.sealed
     )
@@ -163,8 +156,7 @@ def reconcile(vessel, dt: float = 0.0) -> VesselState:
     if vessel.max_volume_ml > 0:
         fill = min(1.0, vessel.volume_ml / vessel.max_volume_ml)
 
-    effervescing = report.gas_rate_mol_s > 1e-7 and vessel.volume_ml > 0
-    boiling = vessel.volume_ml > 0 and vessel.temp_c >= BOILING_C and not vessel.sealed
+    phenomena = build_phenomena(vessel, equilibrium, report)
 
     notes = list(equilibrium.notes)
     if gas_mol > 0:
@@ -177,16 +169,12 @@ def reconcile(vessel, dt: float = 0.0) -> VesselState:
         ph=equilibrium.ph,
         pressure_kpa=pressure,
         gas_mol=gas_mol,
-        solid_mass_g=solid_mass,
-        colour=colour,
-        opacity=opacity,
-        effervescing=effervescing,
-        boiling=boiling,
         overpressure=vessel.sealed and pressure >= OVERPRESSURE_KPA,
         fill_ratio=fill,
         ionic_strength=equilibrium.ionic_strength,
         notes=tuple(notes),
         equilibrium=equilibrium,
+        phenomena=phenomena,
     )
     vessel.state = state
     vessel.last_events = report.events

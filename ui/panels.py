@@ -30,8 +30,11 @@ from chemcore.catalog import (
     APPARATUS_CATEGORIES,
     CATEGORIES,
     REAGENTS,
+    reagent as reagent_definition,
     reagents_by_category,
 )
+from chemcore.elements import ELEMENTS
+from chemcore.formula import elements_in
 from chemcore.species import SPECIES
 
 from . import paint
@@ -93,6 +96,13 @@ class LibraryPanel(QWidget):
         self.search.textChanged.connect(self._filter_reagents)
         layout.addWidget(self.search)
 
+        self.element_filter = QComboBox()
+        self.element_filter.addItem("All elements", None)
+        for element in ELEMENTS:
+            self.element_filter.addItem(f"{element.symbol} · {element.name}", element.symbol)
+        self.element_filter.currentIndexChanged.connect(self._filter_reagents)
+        layout.addWidget(self.element_filter)
+
         self._category = "all"
         category_grid = QGridLayout()
         category_grid.setSpacing(4)
@@ -134,10 +144,14 @@ class LibraryPanel(QWidget):
         self.reagent_list.setSpacing(1)
         self.reagent_list.itemDoubleClicked.connect(self._on_reagent)
         self.reagent_list.itemActivated.connect(self._on_reagent)
+        self.reagent_list.currentItemChanged.connect(self._on_reagent_selected)
         self.reagent_list.setToolTip("Double-click (or press Enter) to dispense into the selected vessel")
         layout.addWidget(self.reagent_list, 1)
 
-        hint = QLabel("Double-click a reagent to dispense it into the selected vessel.")
+        hint = QLabel(
+            "Double-click a reagent to dispense it. Gas doses are mL at 25 C; "
+            "solids and liquid elements are weighed (1/5 of the entry)."
+        )
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {T.MUTED.name()}; font-size: 11px;")
         layout.addWidget(hint)
@@ -154,34 +168,63 @@ class LibraryPanel(QWidget):
             button.setChecked(key == name)
         self._populate_reagents()
 
+    def show_element(self, symbol: str) -> None:
+        index = self.element_filter.findData(symbol)
+        if index >= 0:
+            self.element_filter.setCurrentIndex(index)
+
     def _populate_reagents(self) -> None:
         query = self.search.text().strip().lower()
         category = self._category
+        element = self.element_filter.currentData() if hasattr(self, "element_filter") else None
         self.reagent_list.clear()
         shown = 0
         for reagent in reagents_by_category(category):
             if query and query not in reagent.name.lower() and query not in reagent.formula.lower():
                 continue
+            if element is not None and element not in elements_in(reagent.formula):
+                continue
+            if reagent.kind == "solution":
+                detail = f"{reagent.stock_molarity:g} M stock"
+            elif reagent.kind == "gas":
+                detail = "gas · mL at 25 C"
+            elif reagent.kind == "liquid":
+                detail = "liquid"
+            else:
+                detail = "solid"
             item = QListWidgetItem(
-                _reagent_icon(QColor(*reagent.color) if reagent.color else QColor("#BAE6FD"), reagent.is_solution),
-                f"{reagent.name}\n"
-                + (f"{reagent.formula}  ·  {reagent.stock_molarity:g} M stock"
-                   if reagent.is_solution else f"{reagent.formula}  ·  solid"),
+                _reagent_icon(
+                    QColor(*reagent.color) if reagent.color else QColor("#BAE6FD"),
+                    reagent.is_solution,
+                ),
+                f"{reagent.name}\n{reagent.formula}  ·  {detail}",
             )
             item.setData(Qt.UserRole, reagent.id)
             item.setSizeHint(QSize(0, 40))
             self.reagent_list.addItem(item)
             shown += 1
         if hasattr(self, "category_count"):
-            self.category_count.setText(f"{shown} reagents in '{category}'")
+            suffix = f" · {element}" if element else ""
+            self.category_count.setText(f"{shown} reagents in '{category}'{suffix}")
 
     def _filter_reagents(self) -> None:
         self._populate_reagents()
 
+    def _on_reagent_selected(self, current, _previous) -> None:
+        if current is None:
+            return
+        definition = reagent_definition(current.data(Qt.UserRole))
+        if definition.kind == "solution" and definition.stock_molarity > 0:
+            self.molarity.setValue(min(self.molarity.maximum(), definition.stock_molarity))
+
     def _on_reagent(self, item: QListWidgetItem) -> None:
         reagent_id = item.data(Qt.UserRole)
-        is_solid = reagent_id in {"zinc", "copper", "iron", "bicarbonate", "caco3", "mno2"}
-        amount = self.amount.value() if not is_solid else max(0.05, self.amount.value() / 5.0)
+        definition = reagent_definition(reagent_id)
+        if definition.kind in ("solution", "gas"):
+            amount = self.amount.value()
+        else:
+            # solids and liquid elements are weighed; keep the learned /5 scale
+            amount = max(0.05, self.amount.value() / 5.0)
         self.reagentRequested.emit(reagent_id, amount, self.molarity.value())
 
     def keyPressEvent(self, event) -> None:

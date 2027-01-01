@@ -1,4 +1,4 @@
-"""ChemLab v6 - native Python desktop rebuild of the 2D chemistry lab.
+"""ChemLab v7 - native Python desktop rebuild of the 2D chemistry lab.
 
     python main.py                 # run the app
     python main.py --demo          # demo bench (default)
@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="chemlab_v6", description="ChemLab v6")
+    parser = argparse.ArgumentParser(prog="chemlab_v7", description="ChemLab v7")
     parser.add_argument("--load", metavar="FILE", help="open a saved experiment (JSON)")
     parser.add_argument("--empty", action="store_true", help="start with an empty bench")
     parser.add_argument("--screenshot", metavar="FILE", help="render one frame and save a PNG")
@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     from ui.main_window import MainWindow
 
     application = QApplication(sys.argv[:1])
-    application.setApplicationName("ChemLab v6")
+    application.setApplicationName("ChemLab v7")
     _load_application_fonts()
     application.setFont(QFont("Segoe UI", 9))
     icon_path = Path(__file__).resolve().parent / "assets" / "chemlab.ico"

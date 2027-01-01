@@ -219,6 +219,59 @@ def main() -> int:
     window.grab().save(str(out / "12_catalog_shelf.png"))
     print("wrote", out / "12_catalog_shelf.png")
 
+    # 13. element filter: all common Fe reagents in the library
+    experiment = Experiment.demo()
+    window = new_window(experiment)
+    window.library.show_element("Fe")
+    for _ in range(3):
+        APP.processEvents()
+    window.view.fit_contents()
+    window.scene.refresh_states()
+    APP.processEvents()
+    window.grab().save(str(out / "13_element_library.png"))
+    print("wrote", out / "13_element_library.png")
+
+    # 14. Elements dialog: stable elements, stable isotopes and natural abundances
+    from ui.elements_dialog import ElementsDialog  # noqa: E402
+
+    dialog = ElementsDialog()
+    dialog.resize(1120, 680)
+    dialog.show()
+    for _ in range(3):
+        APP.processEvents()
+    dialog.table.selectRow(25)          # Fe
+    APP.processEvents()
+    dialog.grab().save(str(out / "14_elements_dialog.png"))
+    print("wrote", out / "14_elements_dialog.png")
+    dialog.close()
+
+    # 15. v7.1 extended chemistry: four coloured beakers
+    experiment = Experiment()
+    samples = (
+        ("BaSO4", "bacl2", 20, 1.0, "na2so4", 20, 1.0),
+        ("Ag2CrO4", "agno3", 20, 0.1, "k2cro4", 20, 1.0),
+        ("FeSCN2+", "fecl3", 20, 0.5, "kscn", 20, 1.0),
+        ("Cu(NH3)4", "cuso4", 20, 0.5, "nh3", 50, 1.0),
+    )
+    beakers = []
+    for index, (label, *_rest) in enumerate(samples):
+        vessel = Vessel(
+            id=f"a{20 + index}", type_id="beaker_250", label=label,
+            x=200.0 + index * 190.0, y=430.0,
+        )
+        beakers.append(vessel)
+    experiment.vessels = beakers
+    experiment.selected_id = beakers[0].id
+    for vessel, (_label, first, amount1, molarity1, second, amount2, molarity2) in zip(
+        beakers, samples
+    ):
+        experiment.add_reagent(vessel.id, first, amount1, molarity1)
+        experiment.add_reagent(vessel.id, second, amount2, molarity2)
+    for _ in range(80):
+        experiment.step(0.05)
+    window = new_window(experiment)
+    render(window, out / "15_extended_chemistry.png")
+
     # 11. whole-lab overview: wall cabinets, fume hood, bench, sink, gas and racks
     experiment = Experiment.demo()
     window = new_window(experiment)

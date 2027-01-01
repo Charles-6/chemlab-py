@@ -1,8 +1,8 @@
-"""Windowed launcher for ChemLab Studio.
+"""Windowed launcher for ChemLab v7.
 
 Double-clicking this file (or the desktop shortcut that points at it with
 ``pythonw.exe``) starts the application without a console window.  stdout and
-stderr are redirected to ``~/.chemlab/launcher.log`` so a failure during startup
+stderr are redirected to ``~/.chemlab_v7/launcher.log`` so a failure during startup
 is still diagnosable, and a message box is shown if the app cannot start.
 """
 
@@ -15,7 +15,7 @@ import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-LOG = Path.home() / ".chemlab_v6" / "launcher.log"
+LOG = Path.home() / ".chemlab_v7" / "launcher.log"
 
 
 def _open_log():
@@ -33,7 +33,7 @@ def _show_error(message: str) -> None:
         from PySide6.QtWidgets import QApplication, QMessageBox
 
         app = QApplication.instance() or QApplication([])
-        QMessageBox.critical(None, "ChemLab Studio", message)
+        QMessageBox.critical(None, "ChemLab v7", message)
         del app
     except Exception:  # pragma: no cover - the dialog is a last resort
         pass
@@ -59,7 +59,7 @@ def main() -> int:
     except BaseException:
         traceback.print_exc()
         _show_error(
-            "ChemLab Studio 启动失败。\n\n"
+            "ChemLab v7 启动失败。\n\n"
             + traceback.format_exc(limit=4)
             + f"\n\n日志文件：{LOG}"
         )
