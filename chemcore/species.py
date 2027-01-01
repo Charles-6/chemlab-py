@@ -12,7 +12,7 @@ is what the equilibrium solver distributes over.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 RGB = tuple[int, int, int]
@@ -41,6 +41,8 @@ class Species:
     epsilon: float = 0.0
     density: float | None = None    # g/mL for pure condensed phases
     hazard: str = ""
+    # Reserved normalized surface-reflection hint; not rendered yet.
+    luster: float = 0.0
 
     @property
     def is_ion(self) -> bool:
@@ -211,7 +213,8 @@ def charge(species_id: str) -> int:
 # generated inorganic data (v7): 80 stable elements + common compounds
 # ---------------------------------------------------------------------------
 from .formula import molar_mass as _formula_mass  # noqa: E402
-from .inorganic import NEW_ACID_SYSTEMS, NEW_SPECIES  # noqa: E402
+from .inorganic import ELEMENT_SPECIES, NEW_ACID_SYSTEMS, NEW_SPECIES  # noqa: E402
+from .elemental_visuals import ELEMENT_COLOR, ELEMENT_LUSTER  # noqa: E402
 
 _PHASE_BY_TAG = {"aq": Phase.AQ, "s": Phase.SOLID, "l": Phase.LIQUID, "g": Phase.GAS}
 
@@ -222,6 +225,16 @@ for _record in NEW_SPECIES:
     SPECIES[_sid] = Species(
         _sid, _formula, _name, _formula_mass(_formula), _charge,
         _PHASE_BY_TAG[_tag], _color, _epsilon, _density, _hazard,
+    )
+
+# Pure element appearance data is kept separate from periodic-table category
+# colors. Luster is prepared for a later renderer pass and has no visual effect yet.
+for _symbol, _species_id in ELEMENT_SPECIES.items():
+    _species = SPECIES[_species_id]
+    SPECIES[_species_id] = replace(
+        _species,
+        color=ELEMENT_COLOR.get(_symbol, _species.color),
+        luster=ELEMENT_LUSTER.get(_symbol, _species.luster),
     )
 
 SYSTEMS = SYSTEMS + tuple(

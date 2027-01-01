@@ -44,7 +44,7 @@ from . import theme as T
 from .i18n import apparatus_name, category_name, element_name, reagent_name, tr
 
 
-def _reagent_icon(colour: QColor, filled: bool) -> QIcon:
+def _reagent_icon(colour: QColor, kind: str) -> QIcon:
     pixmap = QPixmap(26, 30)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
@@ -55,11 +55,25 @@ def _reagent_icon(colour: QColor, filled: bool) -> QIcon:
     painter.drawRoundedRect(body, 3, 3)
     painter.setPen(QColor("#CBD5E1"))
     painter.drawLine(9, 3, 17, 3)
-    if filled:
+    if kind == "solution":
         inner = body.adjusted(1, body.height() // 2, -1, -1)
         painter.setPen(Qt.NoPen)
         painter.setBrush(colour)
         painter.drawRect(inner)
+    elif kind == "solid":
+        inner = body.adjusted(2, 6, -2, -3)
+        painter.setPen(QColor(71, 85, 105, 100))
+        painter.setBrush(colour)
+        painter.drawRoundedRect(inner, 2, 2)
+    elif kind == "liquid":
+        puddle = body.adjusted(2, body.height() // 2, -2, -3)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(colour)
+        painter.drawEllipse(puddle)
+    elif kind == "gas":
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(colour)
+        painter.drawEllipse(body.adjusted(5, 6, -5, -7))
     painter.end()
     return QIcon(pixmap)
 
@@ -227,8 +241,8 @@ class LibraryPanel(QWidget):
                 detail = "solid"
             item = QListWidgetItem(
                 _reagent_icon(
-                    QColor(*reagent.color) if reagent.color else QColor("#BAE6FD"),
-                    reagent.is_solution,
+                    QColor(*reagent.color) if reagent.color else QColor("#F4F7FA"),
+                    reagent.kind,
                 ),
                 f"{reagent_name(reagent.id, reagent.name)}\n{display_formula(reagent.formula)}  ·  {tr(detail)}",
             )

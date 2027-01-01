@@ -8,11 +8,12 @@ carries the remaining mass, so pouring conserves both mass and volume.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from .species import SPECIES, Phase
 from .inorganic import ELEMENT_REAGENT, ELEMENT_SPECIES, NEW_REAGENTS
+from .elemental_visuals import DEFAULT_REAGENT_COLOR, ELEMENT_REAGENT_COLOR, ELEMENT_REAGENT_LUSTER
 
 RGB = tuple[int, int, int]
 
@@ -36,6 +37,8 @@ class Reagent:
     opacity: float = 0.35
     hazard: str = ""
     molar_mass: float = 0.0
+    # Reserved normalized surface-reflection hint; the renderer does not use it yet.
+    luster: float = 0.0
 
     @property
     def is_solution(self) -> bool:
@@ -264,6 +267,24 @@ REAGENTS = REAGENTS + (
         solvent="h2o", color=(198, 83, 30), opacity=0.35, hazard="toxic",
         molar_mass=159.81,
     ),
+)
+
+# Use material appearance rather than periodic-table family colors for elemental
+# samples, and give unspecified colorless/white reagents a neutral swatch.
+_COLORLESS_REAGENTS = {"water", "ethanol", "hcl", "h2so4", "hno3", "naoh", "nh3", "agno3", "phenolphthalein"}
+REAGENTS = tuple(
+    replace(
+        reagent,
+        color=(
+            ELEMENT_REAGENT_COLOR[reagent.id]
+            if reagent.id in ELEMENT_REAGENT_COLOR
+            else DEFAULT_REAGENT_COLOR
+            if reagent.id in _COLORLESS_REAGENTS or reagent.color is None
+            else reagent.color
+        ),
+        luster=ELEMENT_REAGENT_LUSTER.get(reagent.id, reagent.luster),
+    )
+    for reagent in REAGENTS
 )
 
 REAGENT_BY_ID: dict[str, Reagent] = {r.id: r for r in REAGENTS}
