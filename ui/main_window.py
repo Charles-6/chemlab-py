@@ -43,6 +43,9 @@ QToolButton {{ padding: 5px 9px; border-radius: 6px; color: #334155; }}
 QToolButton:hover {{ background: #EFF6FF; }}
 QToolButton:pressed {{ background: #DBEAFE; }}
 QToolButton:disabled {{ color: #CBD5E1; }}
+QToolButton#spinStepButton {{ padding: 0px; min-width: 25px; min-height: 26px;
+                              background: white; border: 1px solid {T.BORDER.name()}; }}
+QToolButton#spinStepButton:hover {{ background: #EFF6FF; border-color: {T.BORDER_STRONG.name()}; }}
 QFrame#card {{ background: white; border: 1px solid {T.BORDER.name()}; border-radius: 8px; }}
 QListWidget {{ background: white; border: 1px solid #E2E8F0; border-radius: 8px; padding: 3px; }}
 QListWidget::item {{ padding: 4px 6px; border-radius: 5px; }}

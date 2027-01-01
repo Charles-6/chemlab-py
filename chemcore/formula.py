@@ -8,6 +8,18 @@ from .elements import ELEMENT_BY_SYMBOL
 
 _TOKEN = re.compile(r"([A-Z][a-z]?|\(|\)|\d+|\u00b7|\*)")
 _SPLIT = re.compile(r"[\u00b7*]")
+_SUBSCRIPT = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
+_SUPERSCRIPT = str.maketrans("0123456789+-", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b")
+
+
+def display_formula(formula: str, charge: int = 0) -> str:
+    """Format a stored ASCII formula for compact UI display."""
+    rendered = formula.translate(_SUBSCRIPT)
+    if charge:
+        magnitude = "" if abs(charge) == 1 else str(abs(charge))
+        sign = "+" if charge > 0 else "-"
+        rendered += (magnitude + sign).translate(_SUPERSCRIPT)
+    return rendered
 
 
 def _parse_part(formula: str) -> dict[str, int]:

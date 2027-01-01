@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from chemcore.catalog import APPARATUS_BY_ID, REAGENT_BY_ID
+
+from .chem_names_zh import (
+    APPARATUS_ZH as COMPLETE_APPARATUS_ZH,
+    ELEMENT_ZH as COMPLETE_ELEMENT_ZH,
+    apparatus_name as chinese_apparatus_name,
+    reagent_name as chinese_reagent_name,
+)
+
 LANGUAGE = "en"
 
 TEXT = {
@@ -59,6 +68,7 @@ ELEMENT_ZH = {symbol: chr(int(codepoint, 16)) for symbol, codepoint in {
     "Na":"94a0", "Mg":"9541", "Al":"94dd", "Si":"7845", "P":"78f7", "S":"786b", "Cl":"6c2f", "Ar":"6c29", "K":"94be", "Ca":"9499",
     "Mn":"9530", "Fe":"94c1", "Cu":"94dc", "Zn":"950c", "Ag":"94f6", "Au":"91d1", "Hg":"6c5e", "Pb":"94c5", "Bi":"94cb",
 }.items()}
+ELEMENT_ZH.update(COMPLETE_ELEMENT_ZH)
 REAGENT_ZH = {"water":"\u53bb\u79bb\u5b50\u6c34", "ethanol":"\u4e59\u9187 (95%)", "hcl":"\u76d0\u9178", "h2so4":"\u786b\u9178", "hno3":"\u785d\u9178", "naoh":"\u6c22\u6c27\u5316\u94a0", "nh3":"\u6c28\u6c34", "cuso4":"\u786b\u9178\u94dc(II)", "kmno4":"\u9ad8\u9530\u9178\u94be", "agno3":"\u785d\u9178\u94f6", "fecl3":"\u6c2f\u5316\u94c1(III)", "phenolphthalein":"\u915a\u916e", "zinc":"\u950c\u7c92", "copper":"\u94dc\u5c51", "iron":"\u94c1\u5c51", "bicarbonate":"\u78b3\u9178\u6c22\u94a0", "caco3":"\u78b3\u9178\u9499", "mno2":"\u4e8c\u6c27\u5316\u9530"}
 APPARATUS_ZH = {"beaker_250":"\u70e7\u676f (250 mL)", "erlenmeyer_250":"\u9525\u5f62\u74f6", "round_flask":"\u591a\u9888\u70e7\u74f6", "volumetric_flask":"\u5bb9\u91cf\u74f6 (250 mL)", "grad_cylinder":"\u91cf\u7b52 (100 mL)", "burette":"\u6ef4\u5b9a\u7ba1 (50 mL)", "pipette":"\u523b\u5ea6\u79fb\u6db2\u7ba1 (10 mL)", "test_tube":"\u8bd5\u7ba1 (30 mL)"}
 
@@ -79,10 +89,16 @@ def element_name(symbol: str, english_name: str) -> str:
     return f"{chinese} · {symbol}"
 
 def reagent_name(reagent_id: str, english_name: str) -> str:
-    return REAGENT_ZH.get(reagent_id, english_name) if LANGUAGE == "zh" else english_name
+    if LANGUAGE != "zh":
+        return english_name
+    definition = REAGENT_BY_ID.get(reagent_id)
+    return chinese_reagent_name(definition) if definition is not None else REAGENT_ZH.get(reagent_id, english_name)
 
 def apparatus_name(apparatus_id: str, english_name: str) -> str:
-    return APPARATUS_ZH.get(apparatus_id, english_name) if LANGUAGE == "zh" else english_name
+    if LANGUAGE != "zh":
+        return english_name
+    definition = APPARATUS_BY_ID.get(apparatus_id)
+    return chinese_apparatus_name(definition) if definition is not None else COMPLETE_APPARATUS_ZH.get(apparatus_id, english_name)
 
 def category_name(category: str) -> str:
     label = category.replace("_", " ").capitalize()

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from chemcore.formula import display_formula
 from chemcore.instruments import INSTRUMENTS, Spectrum, build, sample_summary
 
 from . import theme as T
@@ -139,7 +140,7 @@ class SpectrumPlot(QWidget):
             if abs(x - last_label_x) > 54 and peak.label:
                 painter.setPen(QPen(T.MUTED))
                 painter.drawText(
-                    QRectF(x - 40, y - 20, 80, 14), int(Qt.AlignCenter), peak.label
+                    QRectF(x - 40, y - 20, 80, 14), int(Qt.AlignCenter), display_formula(peak.label)
                 )
                 last_label_x = x
 

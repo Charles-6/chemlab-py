@@ -133,6 +133,9 @@
   .wraptext { white-space: normal; overflow-wrap: anywhere; max-width: 520px; }
   .id { color: #64748b; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; }
   .formula { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; color: #334155; white-space: nowrap; }
+  .formula sub, .formula sup { font-size: .72em; line-height: 0; position: relative; vertical-align: baseline; }
+  .formula sub { bottom: -.28em; }
+  .formula sup { top: -.45em; }
   .swatch { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(15, 23, 42, .22); vertical-align: -3px; }
   .swatch.none { background: repeating-linear-gradient(45deg, #e2e8f0 0 3px, #fff 3px 6px); }
   .badge { display: inline-block; border: 1px solid transparent; border-radius: 999px; padding: 1px 7px; font-size: 11px; line-height: 1.55; white-space: nowrap; }
@@ -412,6 +415,25 @@ const DATA = /*__DATA_JSON__*/;
 
   const esc = (v) => String(v === null || v === undefined ? "" : v)
     .replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const formulaHtml = (formula, charge = 0) => {
+    const body = esc(formula).replace(/(\d+)/g, "<sub>$1</sub>");
+    if (!charge) return body;
+    const magnitude = Math.abs(charge) === 1 ? "" : String(Math.abs(charge));
+    const sign = charge > 0 ? "+" : "−";
+    return `${body}<sup>${magnitude}${sign}</sup>`;
+  };
+  const equationLabels = DATA.species.map((s) => {
+    const charge = s.charge || 0;
+    const suffix = charge ? `${Math.abs(charge) === 1 ? "" : Math.abs(charge)}${charge > 0 ? "+" : "-"}` : "";
+    return [s.formula + suffix, formulaHtml(s.formula, charge)];
+  }).sort((a, b) => b[0].length - a[0].length);
+  const equationHtml = (equation) => {
+    let rendered = esc(equation);
+    for (const [plain, formatted] of equationLabels) {
+      rendered = rendered.split(esc(plain)).join(formatted);
+    }
+    return `<span class="formula">${rendered}</span>`;
+  };
   const numberFmt = (n, digits = 4) => {
     if (n === null || n === undefined || n === "") return "—";
     if (typeof n !== "number" || !Number.isFinite(n)) return esc(n);
@@ -529,7 +551,7 @@ const DATA = /*__DATA_JSON__*/;
     document.getElementById("species-body").innerHTML = rows.length ? rows.map((s) => `<tr>
       <td class="id">${esc(s.id)}</td>
       <td>${esc(s.name)}</td>
-      <td><span class="formula">${esc(s.formula_fmt)}${esc(s.charge_sup)}</span></td>
+      <td><span class="formula">${formulaHtml(s.formula, s.charge)}</span></td>
       <td class="num">${numberFmt(s.molar_mass, 4)}</td>
       <td>${badge(s.charge_label, s.charge > 0 ? "b-blue" : (s.charge < 0 ? "b-purple" : "b-slate"))}</td>
       <td>${badge(s.phase_label, phaseCls[s.phase] || "b-slate")}</td>
@@ -549,7 +571,7 @@ const DATA = /*__DATA_JSON__*/;
     document.getElementById("reagents-body").innerHTML = rows.length ? rows.map((r) => `<tr>
       <td class="id">${esc(r.id)}</td>
       <td>${esc(r.name)}</td>
-      <td><span class="formula">${esc(r.formula_fmt)}</span></td>
+      <td><span class="formula">${formulaHtml(r.formula)}</span></td>
       <td>${badge(r.category_label, categoryCls[r.category] || "b-slate")}</td>
       <td>${badge(r.kind_label, kindCls[r.kind] || "b-slate")}</td>
       <td class="num">${esc(r.stock_text)}</td>
@@ -578,7 +600,7 @@ const DATA = /*__DATA_JSON__*/;
         <td>${badge(r.family_label, "b-blue")}</td>
         <td>${badge(r.kind_label, ruleCls[r.kind] || "b-slate")}</td>
         <td>${badge(`${r.intensity_label} · ${r.intensity}`, intensityCls[r.intensity] || "b-slate")}</td>
-        <td class="wraptext">${esc(r.equation)}</td>
+        <td class="wraptext">${equationHtml(r.equation)}</td>
         <td class="wraptext">${esc(r.condition_text)}</td>
         <td class="num">${esc(r.ksp_text)}</td>
         <td>

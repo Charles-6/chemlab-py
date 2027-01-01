@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QComboBox,
     QAbstractItemView,
     QDoubleSpinBox,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -34,7 +36,7 @@ from chemcore.catalog import (
     reagents_by_category,
 )
 from chemcore.elements import ELEMENTS
-from chemcore.formula import elements_in
+from chemcore.formula import display_formula, elements_in
 from chemcore.species import SPECIES
 
 from . import paint
@@ -60,6 +62,24 @@ def _reagent_icon(colour: QColor, filled: bool) -> QIcon:
         painter.drawRect(inner)
     painter.end()
     return QIcon(pixmap)
+
+
+def _step_controls(spinbox: QDoubleSpinBox) -> QHBoxLayout:
+    controls = QHBoxLayout()
+    controls.setContentsMargins(0, 0, 0, 0)
+    controls.setSpacing(2)
+    for text, steps in (("−", -1), ("+", 1)):
+        button = QToolButton()
+        button.setObjectName("spinStepButton")
+        button.setText(text)
+        button.setFixedSize(25, 26)
+        button.setAutoRepeat(True)
+        button.setAutoRepeatDelay(350)
+        button.setAutoRepeatInterval(90)
+        button.setToolTip(f"{text} {spinbox.suffix().strip()}")
+        button.clicked.connect(lambda _checked=False, delta=steps: spinbox.stepBy(delta))
+        controls.addWidget(button)
+    return controls
 
 
 class LibraryPanel(QWidget):
@@ -122,24 +142,33 @@ class LibraryPanel(QWidget):
         self.category_count.setStyleSheet(f"color: {T.MUTED.name()}; font-size: 11px;")
         layout.addWidget(self.category_count)
 
-        row = QHBoxLayout()
-        row.setSpacing(6)
+        row = QVBoxLayout()
+        row.setSpacing(4)
         self.amount = QDoubleSpinBox()
         self.amount.setRange(0.01, 500.0)
         self.amount.setDecimals(2)
         self.amount.setValue(10.0)
         self.amount.setSuffix(" mL")
+        self.amount.setSingleStep(1.0)
+        self.amount.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.molarity = QDoubleSpinBox()
         self.molarity.setRange(0.001, 20.0)
         self.molarity.setDecimals(3)
         self.molarity.setValue(1.0)
         self.molarity.setSuffix(" M")
+        self.molarity.setSingleStep(0.1)
+        self.molarity.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.amount_label = QLabel(tr("Amount"))
-        row.addWidget(self.amount_label)
-        row.addWidget(self.amount, 1)
         self.conc_label = QLabel(tr("Conc"))
-        row.addWidget(self.conc_label)
-        row.addWidget(self.molarity, 1)
+        for label, spinbox in ((self.amount_label, self.amount), (self.conc_label, self.molarity)):
+            control_row = QHBoxLayout()
+            control_row.setContentsMargins(0, 0, 0, 0)
+            control_row.setSpacing(4)
+            label.setMinimumWidth(38)
+            control_row.addWidget(label)
+            control_row.addWidget(spinbox, 1)
+            control_row.addLayout(_step_controls(spinbox))
+            row.addLayout(control_row)
         layout.addLayout(row)
 
         self.reagent_list = QListWidget()
@@ -201,7 +230,7 @@ class LibraryPanel(QWidget):
                     QColor(*reagent.color) if reagent.color else QColor("#BAE6FD"),
                     reagent.is_solution,
                 ),
-                f"{reagent_name(reagent.id, reagent.name)}\n{reagent.formula}  ·  {tr(detail)}",
+                f"{reagent_name(reagent.id, reagent.name)}\n{display_formula(reagent.formula)}  ·  {tr(detail)}",
             )
             item.setData(Qt.UserRole, reagent.id)
             item.setSizeHint(QSize(0, 40))
@@ -583,7 +612,7 @@ class InspectorPanel(QWidget):
         litre = max(1e-9, vessel.volume_ml / 1000.0)
         for row, (species_id, mol) in enumerate(rows):
             species = SPECIES[species_id]
-            formula_item = QTableWidgetItem(species.formula)
+            formula_item = QTableWidgetItem(display_formula(species.formula, species.charge))
             formula_item.setForeground(QColor("#334155"))
             self.table.setItem(row, 0, formula_item)
             mmol_item = QTableWidgetItem(f"{mol * 1000:.3f}")
