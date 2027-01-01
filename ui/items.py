@@ -10,6 +10,7 @@ from chemcore.apparatus import port_anchor
 
 from . import paint
 from . import theme as T
+from .i18n import tr
 
 GRID = 10.0
 
@@ -119,11 +120,11 @@ class VesselItem(QGraphicsObject):
         if vessel is not None and vessel.state is not None:
             state = vessel.state
             intensity = state.phenomena.reaction_intensity
-            intensity_line = f"\nReaction: {intensity.value}" if intensity else ""
+            intensity_line = f"\n{tr('Reaction:')} {tr(intensity.value)}" if intensity else ""
             self.setToolTip(
                 f"{vessel.label}\n"
                 f"{state.volume_ml:.1f} mL  pH {state.ph_label}\n"
-                f"{state.temp_c:.1f} C  {state.pressure_kpa:.0f} kPa"
+                f"{state.temp_c:.1f} °C  {state.pressure_kpa:.0f} kPa"
                 f"{intensity_line}"
             )
         self.update()

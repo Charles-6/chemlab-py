@@ -17,6 +17,7 @@ from chemcore.apparatus import can_connect, port_anchor
 
 from . import paint
 from . import theme as T
+from .i18n import tr
 from .effects import StreamEffect
 from .items import ConnectionItem, RubberBandItem, VesselItem
 
@@ -259,7 +260,7 @@ class WorkbenchScene(QGraphicsScene):
         painter.drawRect(panel.adjusted(5, 5, -5, -5))
         painter.setFont(T.font(6))
         painter.setPen(QPen(T.FAINT))
-        painter.drawText(panel.adjusted(0, 2, 0, 0), int(Qt.AlignCenter), "GAS")
+        painter.drawText(panel.adjusted(0, 2, 0, 0), int(Qt.AlignCenter), tr("GAS"))
 
         # task lighting under the wall cabinets and the hood
         for x0 in (left + 30, right - 280):
@@ -444,7 +445,7 @@ class WorkbenchScene(QGraphicsScene):
 
         painter.setFont(T.font(6))
         painter.setPen(QPen(QColor("#7C8B9C")))
-        painter.drawText(QRectF(basin.left(), bench_top + 22, basin.width(), 10), int(Qt.AlignCenter), "DI SINK")
+        painter.drawText(QRectF(basin.left(), bench_top + 22, basin.width(), 10), int(Qt.AlignCenter), tr("DI SINK"))
 
     def _draw_gas_taps(self, painter: QPainter, x: float, bench_top: float) -> None:
         for index, colour in enumerate((ENV_GAS_RED, QColor("#2F343B"))):
@@ -458,7 +459,7 @@ class WorkbenchScene(QGraphicsScene):
             painter.drawEllipse(QPointF(px, bench_top - 30), 1.6, 1.6)
         painter.setFont(T.font(6))
         painter.setPen(QPen(QColor("#7C8B9C")))
-        painter.drawText(QRectF(x - 6, bench_top + 20, 60, 10), int(Qt.AlignCenter), "GAS")
+        painter.drawText(QRectF(x - 6, bench_top + 20, 60, 10), int(Qt.AlignCenter), tr("GAS"))
 
     def _draw_reagent_shelf(self, painter: QPainter, x: float, bench_top: float) -> None:
         width = 168.0
@@ -495,7 +496,7 @@ class WorkbenchScene(QGraphicsScene):
         painter.drawLine(QPointF(x + width, bench_top - 66), QPointF(x + width, bench_top))
         painter.setFont(T.font(6))
         painter.setPen(QPen(QColor("#7C8B9C")))
-        painter.drawText(QRectF(x, bench_top + 20, width, 10), int(Qt.AlignCenter), "REAGENTS")
+        painter.drawText(QRectF(x, bench_top + 20, width, 10), int(Qt.AlignCenter), tr("REAGENTS"))
 
     def _draw_gas_cylinder(self, painter: QPainter, x: float, bottom: float) -> None:
         body = QRectF(x, bottom - 74 - 132, 52, 132)
@@ -529,7 +530,7 @@ class WorkbenchScene(QGraphicsScene):
         painter.drawLine(QPointF(body.left() - 4, body.top() + 78), QPointF(body.right() + 4, body.top() + 78))
         painter.setFont(T.font(6))
         painter.setPen(QPen(QColor("#7C8B9C")))
-        painter.drawText(QRectF(body.left() - 10, bottom - 18, body.width() + 20, 10), int(Qt.AlignCenter), "GAS CYLINDER")
+        painter.drawText(QRectF(body.left() - 10, bottom - 18, body.width() + 20, 10), int(Qt.AlignCenter), tr("GAS CYLINDER"))
 
 
 

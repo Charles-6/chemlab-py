@@ -464,8 +464,8 @@ CI 配置在 `.github/workflows/ci.yml`：装依赖 → 131 个测试 → 无头
 
 | 文件 | 用途 |
 | --- | --- |
-| [review/chemlab_v7.1_data_review.html](review/chemlab_v7.1_data_review.html) | 自包含 HTML 仪表盘：概览数量与分布图；物种/试剂/反应规则三个标签页支持搜索、下拉筛选、颜色色块、规则字段展开和 CSV 导出；含 40 组酸碱体系表 |
-| [review/chemlab_v7.1_data_review.xlsx](review/chemlab_v7.1_data_review.xlsx) | Excel 工作簿：概览与 4 张原生图表；`物种`、`试剂`、`反应规则` 带自动筛选；`规则原始字段` 保留 ReactionRule 全部字段；另有 `酸碱体系`、`统计`、`说明` |
+| [review/chemlab_v7.1_data_review.html](review/chemlab_v7.1_data_review.html) | 自包含 HTML 仪表盘：物种/试剂/反应规则可搜索和筛选；新增逻辑审查页，含规则引用、条件窗口、家族匹配、显式元素/电荷守恒检查及人工复核项；各明细支持 CSV 导出 |
+| [review/chemlab_v7.1_data_review.xlsx](review/chemlab_v7.1_data_review.xlsx) | Excel 工作簿：概览与 4 张原生图表；物种、试剂、反应规则与逻辑审查表带自动筛选；规则原始字段可与代码对照；另含酸碱体系、统计和说明 |
 
 重新生成（从 chemcore 当前数据导出，不需要手工维护数据副本）：
 
@@ -497,7 +497,7 @@ equilibrium + ReactionReport -> build_phenomena() -> Phenomena(colour, bubbles, 
 
 ### 15.1 烈度标签
 
-`ReactionRule.intensity` 和 `ReactionEvent.intensity` 使用四档标签：
+`ReactionRule.intensity` 保留规则本征烈度；`ReactionEvent.intrinsic_intensity` 记录该先验，`ReactionEvent.intensity` 是结合实际进度速率和温度计算出的事件烈度。两者使用四档标签：
 
 | 标签 | 数值强度 | 说明 |
 | --- | --- | --- |
@@ -506,11 +506,11 @@ equilibrium + ReactionReport -> build_phenomena() -> Phenomena(colour, bubbles, 
 | `vigorous` | 0.80 | 较快的金属+酸、部分燃烧等 |
 | `violent` | 1.00 | Na/K 与水、浓硝酸氧化、强燃烧等 |
 
-现象层用 `intensity.strength` 缩放气泡数量、速度、半径和反应引起的表面扰动；气体是否析出仍由气体速率判断，沸腾仍由温度判断。前端只读 `Phenomena.bubbles`、`.surface_wobble`、`.steam` 等字段，不读反应规则。`VesselState` 为旧脚本/测试保留 `colour`、`opacity`、`effervescing`、`boiling`、`solid_mass_g` 兼容属性，视觉代码使用 `state.phenomena`。
+现象层用事件 `intensity.strength` 缩放气泡数量、速度和反应引起的表面扰动；它是可视化等级，不是反应热或安全性结论。气体是否析出仍由气体速率判断，沸腾仍由温度判断。前端只读 `Phenomena.bubbles`、`.surface_wobble`、`.steam` 等字段，不读反应规则。`VesselState` 为旧脚本/测试保留 `colour`、`opacity`、`effervescing`、`boiling`、`solid_mass_g` 兼容属性，视觉代码使用 `state.phenomena`。
 
 ### 15.2 类级反应家族
 
-`REACTION_FAMILIES` 是 19 个类级反应家族；`RULES` 是为执行层编译的 338 条实例缓存，`RULES_BY_FAMILY` 按类分组。每个规则实例带 `family` 和 `intensity`。当前家族表：
+`REACTION_FAMILIES` 是 19 个类级反应家族；`RULES` 是为执行层编译的 338 条实例缓存，`RULES_BY_FAMILY` 按类分组。`family` 表示化学转化家族；`kind` 是保留兼容名称的执行路径字段，两者不应互相解释。每个规则的 `intensity` 是本征烈度。当前家族表：
 
 | family | 中文 | 实例数 | 默认烈度 |
 | --- | --- | --- | --- |

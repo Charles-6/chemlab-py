@@ -17,20 +17,21 @@ from PySide6.QtWidgets import (
 from chemcore.script import load_script, report, run_script, script_passed
 
 from . import theme as T
+from .i18n import tr
 
 
 class ScriptDialog(QDialog):
     def __init__(self, experiment, parent=None, script_path: Path | None = None) -> None:
         super().__init__(parent)
         self.experiment = experiment
-        self.setWindowTitle("Experiment script")
+        self.setWindowTitle(tr("Experiment script"))
         self.resize(720, 520)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        self.header = QLabel("Run a JSON experiment script")
+        self.header = QLabel(tr("Run a JSON experiment script"))
         self.header.setFont(T.font(11, True))
         layout.addWidget(self.header)
 
@@ -47,9 +48,9 @@ class ScriptDialog(QDialog):
         layout.addWidget(self.summary)
 
         buttons = QHBoxLayout()
-        open_button = QPushButton("Open script...")
-        rerun_button = QPushButton("Run again")
-        close_button = QPushButton("Close")
+        open_button = QPushButton(tr("Open script..."))
+        rerun_button = QPushButton(tr("Run again"))
+        close_button = QPushButton(tr("Close"))
         buttons.addWidget(open_button)
         buttons.addWidget(rerun_button)
         buttons.addStretch(1)
@@ -70,7 +71,7 @@ class ScriptDialog(QDialog):
             self._script = load_script(path)
         except Exception as error:  # noqa: BLE001 - surfaced to the user
             self.output.setPlainText(f"Could not load {path}:\n{error}")
-            self.summary.setText("Load failed")
+            self.summary.setText(tr("Load failed"))
             return
         self._path = Path(path)
         self.header.setText(f"{self._script.get('name', path.name)}")
@@ -79,7 +80,7 @@ class ScriptDialog(QDialog):
         self._run_current()
 
     def _choose(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open experiment script", "examples", "JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Open experiment script"), "examples", "JSON (*.json)")
         if path:
             self.load(Path(path))
 
@@ -92,7 +93,7 @@ class ScriptDialog(QDialog):
         summary = report(results).splitlines()[-1]
         lines.append("")
         lines.append(summary)
-        lines.append("PASSED" if passed else "FAILED")
+        lines.append(tr("PASSED" if passed else "FAILED"))
         self.output.setPlainText("\n".join(lines))
         self.output.verticalScrollBar().setValue(0)
         colour = T.GREEN if passed else T.RED

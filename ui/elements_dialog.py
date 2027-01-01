@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
 
 from chemcore.elements import ELEMENTS, STABLE_ELEMENTS
 
+from .i18n import element_name, tr
+
 HEADERS = (
     "Z", "Symbol", "Name", "Atomic mass", "Category", "Phase",
     "Stable isotopes", "Natural isotopes (NIST, %)",
@@ -37,7 +39,7 @@ def _natural_text(element) -> str:
 class ElementsDialog(QDialog):
     def __init__(self, on_filter=None, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Elements & stable isotopes")
+        self.setWindowTitle(tr("Elements & stable isotopes"))
         self.resize(1120, 680)
         self._on_filter = on_filter
         self._elements = list(ELEMENTS)
@@ -47,9 +49,9 @@ class ElementsDialog(QDialog):
         layout.setSpacing(6)
 
         search_row = QHBoxLayout()
-        search_row.addWidget(QLabel("Search"))
+        search_row.addWidget(QLabel(tr("Search")))
         self.search = QLineEdit()
-        self.search.setPlaceholderText("element name, symbol or category...")
+        self.search.setPlaceholderText(tr("element name, symbol or category..."))
         self.search.textChanged.connect(self._apply_filter)
         search_row.addWidget(self.search, 1)
         layout.addLayout(search_row)
@@ -63,7 +65,7 @@ class ElementsDialog(QDialog):
         layout.addWidget(self.summary)
 
         self.table = QTableWidget(len(self._elements), len(HEADERS))
-        self.table.setHorizontalHeaderLabels(HEADERS)
+        self.table.setHorizontalHeaderLabels([tr(header) for header in HEADERS])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -75,10 +77,10 @@ class ElementsDialog(QDialog):
             values = (
                 str(element.z),
                 element.symbol,
-                element.name,
+                element_name(element.symbol, element.name),
                 f"{element.atomic_mass:.4f}",
-                element.category,
-                element.phase,
+                tr(element.category),
+                tr(element.phase),
                 _stable_text(element),
                 _natural_text(element),
             )
@@ -90,7 +92,7 @@ class ElementsDialog(QDialog):
         self.table.itemSelectionChanged.connect(self._update_details)
         layout.addWidget(self.table, 1)
 
-        self.details = QLabel("Select an element to see its isotopes and natural abundances.")
+        self.details = QLabel(tr("Select an element to see its isotopes and natural abundances."))
         self.details.setWordWrap(True)
         self.details.setStyleSheet("color: #334155;")
         self.details.setMinimumHeight(36)
@@ -98,11 +100,11 @@ class ElementsDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.show_button = QPushButton("Show related reagents in library")
+        self.show_button = QPushButton(tr("Show related reagents in library"))
         self.show_button.setEnabled(False)
         self.show_button.clicked.connect(self._show_related)
         buttons.addWidget(self.show_button)
-        close_button = QPushButton("Close")
+        close_button = QPushButton(tr("Close"))
         close_button.clicked.connect(self.accept)
         buttons.addWidget(close_button)
         layout.addLayout(buttons)
@@ -117,14 +119,14 @@ class ElementsDialog(QDialog):
         symbol = self.selected_symbol()
         self.show_button.setEnabled(symbol is not None)
         if symbol is None:
-            self.details.setText("Select an element to see its isotopes and natural abundances.")
+            self.details.setText(tr("Select an element to see its isotopes and natural abundances."))
             return
         element = next(e for e in self._elements if e.symbol == symbol)
         parts = [
-            f"<b>{element.name} ({element.symbol}, Z={element.z})</b> — {element.category}, "
-            f"{element.phase} at 25 °C, atomic mass {element.atomic_mass}.",
-            f"Stable isotopes: {_stable_text(element)}.",
-            f"Natural isotopes: {_natural_text(element)}.",
+            f"<b>{element_name(element.symbol, element.name)} ({element.symbol}, Z={element.z})</b> — {tr(element.category)}, "
+            f"{tr(element.phase)} at 25 °C, atomic mass {element.atomic_mass}.",
+            f"{tr('Stable isotopes')}: {_stable_text(element)}.",
+            f"{tr('Natural isotopes')}: {_natural_text(element)}.",
         ]
         if element.note:
             parts.append(element.note)
@@ -136,8 +138,10 @@ class ElementsDialog(QDialog):
             match = (
                 not query
                 or query in element.name.lower()
+                or query in element_name(element.symbol, element.name).lower()
                 or query in element.symbol.lower()
                 or query in element.category.lower()
+                or query in tr(element.category).lower()
             )
             self.table.setRowHidden(row, not match)
 

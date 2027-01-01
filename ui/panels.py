@@ -39,6 +39,7 @@ from chemcore.species import SPECIES
 
 from . import paint
 from . import theme as T
+from .i18n import apparatus_name, category_name, element_name, reagent_name, tr
 
 
 def _reagent_icon(colour: QColor, filled: bool) -> QIcon:
@@ -75,13 +76,13 @@ class LibraryPanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
-        title = QLabel("Library")
-        title.setFont(T.font(11, True))
-        layout.addWidget(title)
+        self.library_title = QLabel(tr("Library"))
+        self.library_title.setFont(T.font(11, True))
+        layout.addWidget(self.library_title)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_reagents(), f"Reagents ({len(REAGENTS)})")
-        self.tabs.addTab(self._build_apparatus(), f"Apparatus ({len(APPARATUS)})")
+        self.tabs.addTab(self._build_reagents(), "")
+        self.tabs.addTab(self._build_apparatus(), "")
         layout.addWidget(self.tabs, 1)
 
     # --------------------------------------------------------------- reagents
@@ -92,14 +93,14 @@ class LibraryPanel(QWidget):
         layout.setSpacing(6)
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search reagents...")
+        self.search.setPlaceholderText(tr("Search reagents..."))
         self.search.textChanged.connect(self._filter_reagents)
         layout.addWidget(self.search)
 
         self.element_filter = QComboBox()
-        self.element_filter.addItem("All elements", None)
+        self.element_filter.addItem(tr("All elements"), None)
         for element in ELEMENTS:
-            self.element_filter.addItem(f"{element.symbol} · {element.name}", element.symbol)
+            self.element_filter.addItem(element_name(element.symbol, element.name), element.symbol)
         self.element_filter.currentIndexChanged.connect(self._filter_reagents)
         layout.addWidget(self.element_filter)
 
@@ -108,7 +109,7 @@ class LibraryPanel(QWidget):
         category_grid.setSpacing(4)
         self.category_buttons: dict[str, QPushButton] = {}
         for index, category in enumerate(CATEGORIES):
-            button = QPushButton(category.capitalize())
+            button = QPushButton(category_name(category))
             button.setCheckable(True)
             button.setChecked(category == "all")
             button.setMinimumHeight(22)
@@ -133,9 +134,11 @@ class LibraryPanel(QWidget):
         self.molarity.setDecimals(3)
         self.molarity.setValue(1.0)
         self.molarity.setSuffix(" M")
-        row.addWidget(QLabel("Amount"))
+        self.amount_label = QLabel(tr("Amount"))
+        row.addWidget(self.amount_label)
         row.addWidget(self.amount, 1)
-        row.addWidget(QLabel("Conc"))
+        self.conc_label = QLabel(tr("Conc"))
+        row.addWidget(self.conc_label)
         row.addWidget(self.molarity, 1)
         layout.addLayout(row)
 
@@ -145,16 +148,16 @@ class LibraryPanel(QWidget):
         self.reagent_list.itemDoubleClicked.connect(self._on_reagent)
         self.reagent_list.itemActivated.connect(self._on_reagent)
         self.reagent_list.currentItemChanged.connect(self._on_reagent_selected)
-        self.reagent_list.setToolTip("Double-click (or press Enter) to dispense into the selected vessel")
+        self.reagent_list.setToolTip(tr("Double-click (or press Enter) to dispense into the selected vessel"))
         layout.addWidget(self.reagent_list, 1)
 
-        hint = QLabel(
-            "Double-click a reagent to dispense it. Gas doses are mL at 25 C; "
-            "solids and liquid elements are weighed (1/5 of the entry)."
+        self.reagent_hint = QLabel(
+            tr("Double-click a reagent to dispense it. Gas doses are mL at 25 C; "
+            "solids and liquid elements are weighed (1/5 of the entry).")
         )
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {T.MUTED.name()}; font-size: 11px;")
-        layout.addWidget(hint)
+        self.reagent_hint.setWordWrap(True)
+        self.reagent_hint.setStyleSheet(f"color: {T.MUTED.name()}; font-size: 11px;")
+        layout.addWidget(self.reagent_hint)
 
         self._populate_reagents()
         return page
@@ -180,7 +183,8 @@ class LibraryPanel(QWidget):
         self.reagent_list.clear()
         shown = 0
         for reagent in reagents_by_category(category):
-            if query and query not in reagent.name.lower() and query not in reagent.formula.lower():
+            localized_name = reagent_name(reagent.id, reagent.name)
+            if query and query not in reagent.name.lower() and query not in localized_name.lower() and query not in reagent.formula.lower():
                 continue
             if element is not None and element not in elements_in(reagent.formula):
                 continue
@@ -197,7 +201,7 @@ class LibraryPanel(QWidget):
                     QColor(*reagent.color) if reagent.color else QColor("#BAE6FD"),
                     reagent.is_solution,
                 ),
-                f"{reagent.name}\n{reagent.formula}  ·  {detail}",
+                f"{reagent_name(reagent.id, reagent.name)}\n{reagent.formula}  ·  {tr(detail)}",
             )
             item.setData(Qt.UserRole, reagent.id)
             item.setSizeHint(QSize(0, 40))
@@ -205,7 +209,9 @@ class LibraryPanel(QWidget):
             shown += 1
         if hasattr(self, "category_count"):
             suffix = f" · {element}" if element else ""
-            self.category_count.setText(f"{shown} reagents in '{category}'{suffix}")
+            self.category_count.setText(
+                tr("reagent count").format(count=shown, category=category_name(category), element=suffix)
+            )
 
     def _filter_reagents(self) -> None:
         self._populate_reagents()
@@ -251,7 +257,8 @@ class LibraryPanel(QWidget):
 
         serial_row = QHBoxLayout()
         serial_row.setSpacing(4)
-        serial_row.addWidget(QLabel("Spawn qty"))
+        self.spawn_label = QLabel(tr("Spawn qty"))
+        serial_row.addWidget(self.spawn_label)
         self.serial_buttons: dict[int, QPushButton] = {}
         for count in (1, 2, 5, 10):
             button = QPushButton(f"{count}x")
@@ -266,7 +273,8 @@ class LibraryPanel(QWidget):
 
         neck_row = QHBoxLayout()
         neck_row.setSpacing(4)
-        neck_row.addWidget(QLabel("Flask necks"))
+        self.necks_title = QLabel(tr("Flask necks"))
+        neck_row.addWidget(self.necks_title)
         self.necks_slider = QSlider(Qt.Horizontal)
         self.necks_slider.setRange(1, 10)
         self.necks_slider.setValue(3)
@@ -282,15 +290,15 @@ class LibraryPanel(QWidget):
         filter_row = QHBoxLayout()
         filter_row.setSpacing(4)
         self.apparatus_search = QLineEdit()
-        self.apparatus_search.setPlaceholderText("Search apparatus...")
+        self.apparatus_search.setPlaceholderText(tr("Search apparatus..."))
         self.apparatus_search.textChanged.connect(self._populate_apparatus)
         filter_row.addWidget(self.apparatus_search, 1)
         layout.addLayout(filter_row)
 
         self.apparatus_category = QComboBox()
-        self.apparatus_category.addItem("All categories")
+        self.apparatus_category.addItem(tr("All categories"))
         for category in APPARATUS_CATEGORIES:
-            self.apparatus_category.addItem(category.replace("_", " ").capitalize())
+            self.apparatus_category.addItem(category_name(category))
         self.apparatus_category.currentIndexChanged.connect(self._populate_apparatus)
         layout.addWidget(self.apparatus_category)
 
@@ -305,10 +313,10 @@ class LibraryPanel(QWidget):
         self.apparatus_list.itemActivated.connect(self._on_apparatus)
         layout.addWidget(self.apparatus_list, 1)
 
-        hint = QLabel("Double-click to place the apparatus in the middle of the bench.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {T.MUTED.name()}; font-size: 11px;")
-        layout.addWidget(hint)
+        self.apparatus_hint = QLabel(tr("Double-click to place the apparatus in the middle of the bench."))
+        self.apparatus_hint.setWordWrap(True)
+        self.apparatus_hint.setStyleSheet(f"color: {T.MUTED.name()}; font-size: 11px;")
+        layout.addWidget(self.apparatus_hint)
 
         self._populate_apparatus()
         return page
@@ -322,7 +330,8 @@ class LibraryPanel(QWidget):
         for definition in APPARATUS:
             if category is not None and definition.category != category:
                 continue
-            if query and query not in definition.name.lower():
+            localized_name = apparatus_name(definition.id, definition.name)
+            if query and query not in definition.name.lower() and query not in localized_name.lower():
                 continue
             volume = (
                 f"{definition.max_volume_ml:g} mL"
@@ -331,13 +340,13 @@ class LibraryPanel(QWidget):
             )
             item = QListWidgetItem(
                 paint.vessel_icon(definition.id, 30, 34, T.MUTED),
-                f"{definition.name}\n{definition.category.replace('_', ' ')}  ·  {volume}",
+                f"{apparatus_name(definition.id, definition.name)}\n{category_name(definition.category)}  ·  {tr(volume)}",
             )
             item.setData(Qt.UserRole, definition.id)
             item.setSizeHint(QSize(0, 40))
             self.apparatus_list.addItem(item)
             shown += 1
-        self.apparatus_count.setText(f"{shown} apparatus")
+        self.apparatus_count.setText(tr("apparatus count").format(count=shown))
 
     def _set_serial(self, value: int) -> None:
         self.serial = value
@@ -347,6 +356,31 @@ class LibraryPanel(QWidget):
     def _set_necks(self, value: int) -> None:
         self.necks = value
         self.necks_label.setText(str(value))
+
+    def set_language(self) -> None:
+        self.library_title.setText(tr("Library"))
+        self.tabs.setTabText(0, f"{tr('Reagents')} ({len(REAGENTS)})")
+        self.tabs.setTabText(1, f"{tr('Apparatus')} ({len(APPARATUS)})")
+        self.search.setPlaceholderText(tr("Search reagents..."))
+        self.element_filter.setItemText(0, tr("All elements"))
+        for index, element in enumerate(ELEMENTS, start=1):
+            self.element_filter.setItemText(index, element_name(element.symbol, element.name))
+        for key, button in self.category_buttons.items():
+            button.setText(category_name(key))
+        self.amount_label.setText(tr("Amount"))
+        self.conc_label.setText(tr("Conc"))
+        self.reagent_list.setToolTip(tr("Double-click (or press Enter) to dispense into the selected vessel"))
+        self.reagent_hint.setText(tr("Double-click a reagent to dispense it. Gas doses are mL at 25 C; "
+                                      "solids and liquid elements are weighed (1/5 of the entry)."))
+        self.spawn_label.setText(tr("Spawn qty"))
+        self.necks_title.setText(tr("Flask necks"))
+        self.apparatus_search.setPlaceholderText(tr("Search apparatus..."))
+        self.apparatus_category.setItemText(0, tr("All categories"))
+        for index, category in enumerate(APPARATUS_CATEGORIES, start=1):
+            self.apparatus_category.setItemText(index, category_name(category))
+        self.apparatus_hint.setText(tr("Double-click to place the apparatus in the middle of the bench."))
+        self._populate_reagents()
+        self._populate_apparatus()
 
     def _on_apparatus(self, item: QListWidgetItem) -> None:
         self.apparatusRequested.emit(item.data(Qt.UserRole), self.serial, self.necks)
@@ -371,12 +405,12 @@ class InspectorPanel(QWidget):
         layout.setSpacing(8)
 
         header = QHBoxLayout()
-        title = QLabel("Inspector")
-        title.setFont(T.font(11, True))
-        self.title = QLabel("No selection")
+        self.inspector_header = QLabel(tr("Inspector"))
+        self.inspector_header.setFont(T.font(11, True))
+        self.title = QLabel(tr("No selection"))
         self.title.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.title.setStyleSheet(f"color: {T.ACCENT.name()}; font-weight: 600;")
-        header.addWidget(title)
+        header.addWidget(self.inspector_header)
         header.addWidget(self.title, 1)
         layout.addLayout(header)
 
@@ -386,6 +420,7 @@ class InspectorPanel(QWidget):
         grid.setContentsMargins(10, 8, 10, 8)
         grid.setVerticalSpacing(4)
         self.values: dict[str, QLabel] = {}
+        self.metric_captions: dict[str, QLabel] = {}
         for key, label in (
             ("temperature", "Temperature"),
             ("ph", "pH"),
@@ -398,18 +433,19 @@ class InspectorPanel(QWidget):
             value.setFont(T.mono(9, True))
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.values[key] = value
-            caption = QLabel(label)
+            caption = QLabel(tr(label))
             caption.setStyleSheet(f"color: {T.MUTED.name()};")
+            self.metric_captions[key] = caption
             grid.addRow(caption, value)
         layout.addWidget(self.metrics)
 
-        self.composition_title = QLabel("Composition")
+        self.composition_title = QLabel(tr("Composition"))
         self.composition_title.setFont(T.font(9, True))
         self.composition_title.setStyleSheet(f"color: {T.MUTED.name()};")
         layout.addWidget(self.composition_title)
 
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Species", "mmol", "mol/L"])
+        self.table.setHorizontalHeaderLabels([tr("Species"), tr("mmol"), tr("mol/L")])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -427,15 +463,15 @@ class InspectorPanel(QWidget):
         layout.addWidget(self.notes)
 
         buttons = QHBoxLayout()
-        self.seal_button = QPushButton("Seal")
-        self.empty_button = QPushButton("Empty")
-        self.remove_button = QPushButton("Remove")
+        self.seal_button = QPushButton(tr("Seal"))
+        self.empty_button = QPushButton(tr("Empty"))
+        self.remove_button = QPushButton(tr("Remove"))
         for button in (self.seal_button, self.empty_button, self.remove_button):
             button.setMinimumHeight(26)
             buttons.addWidget(button)
         layout.addLayout(buttons)
 
-        self.grind_button = QPushButton("Grind solids")
+        self.grind_button = QPushButton(tr("Grind solids"))
         self.grind_button.setMinimumHeight(26)
         layout.addWidget(self.grind_button)
 
@@ -444,10 +480,10 @@ class InspectorPanel(QWidget):
         self.remove_button.clicked.connect(lambda: self._emit(self.removeRequested))
         self.grind_button.clicked.connect(lambda: self._emit(self.grindRequested))
 
-        log_title = QLabel("Experiment history")
-        log_title.setFont(T.font(9, True))
-        log_title.setStyleSheet(f"color: {T.MUTED.name()};")
-        layout.addWidget(log_title)
+        self.log_title = QLabel(tr("Experiment history"))
+        self.log_title.setFont(T.font(9, True))
+        self.log_title.setStyleSheet(f"color: {T.MUTED.name()};")
+        layout.addWidget(self.log_title)
         self.log = QListWidget()
         self.log.setMaximumHeight(140)
         self.log.setStyleSheet("font-size: 11px;")
@@ -458,6 +494,23 @@ class InspectorPanel(QWidget):
     # ------------------------------------------------------------------ data
     def _selected(self):
         return self.experiment.selected
+
+    def set_language(self) -> None:
+        self.inspector_header.setText(tr("Inspector"))
+        self.metric_captions["temperature"].setText(tr("Temperature"))
+        self.metric_captions["ph"].setText("pH")
+        self.metric_captions["volume"].setText(tr("Liquid volume"))
+        self.metric_captions["pressure"].setText(tr("Pressure"))
+        self.metric_captions["mass"].setText(tr("Contents mass"))
+        self.metric_captions["solids"].setText(tr("Dissolved solids"))
+        self.composition_title.setText(tr("Composition"))
+        self.table.setHorizontalHeaderLabels([tr("Species"), tr("mmol"), tr("mol/L")])
+        self.seal_button.setText(tr("Unseal" if self._selected() and self._selected().sealed else "Seal"))
+        self.empty_button.setText(tr("Empty"))
+        self.remove_button.setText(tr("Remove"))
+        self.grind_button.setText(tr("Grind solids"))
+        self.log_title.setText(tr("Experiment history"))
+        self.refresh()
 
     def _emit(self, signal) -> None:
         vessel = self._selected()
@@ -476,7 +529,7 @@ class InspectorPanel(QWidget):
     def refresh(self) -> None:
         vessel = self._selected()
         if vessel is None or vessel.state is None:
-            self.title.setText("No selection")
+            self.title.setText(tr("No selection"))
             for label in self.values.values():
                 label.setText("-")
             self.table.setRowCount(0)
@@ -490,7 +543,7 @@ class InspectorPanel(QWidget):
         self.values["ph"].setText(state.ph_label)
         self.values["volume"].setText(
             f"{state.volume_ml:.1f} / {vessel.max_volume_ml:g} mL"
-            if vessel.holds_liquid else "n/a"
+            if vessel.holds_liquid else tr("n/a")
         )
         self.values["pressure"].setText(f"{state.pressure_kpa:.0f} kPa")
         self.values["mass"].setText(f"{state.mass_g:.2f} g")
@@ -503,14 +556,14 @@ class InspectorPanel(QWidget):
             f"color: {ph_colour.name()};" if state.has_liquid else f"color: {T.FAINT.name()};"
         )
 
-        self.seal_button.setText("Unseal" if vessel.sealed else "Seal")
+        self.seal_button.setText(tr("Unseal" if vessel.sealed else "Seal"))
         self.seal_button.setEnabled(vessel.holds_liquid)
         self.empty_button.setEnabled(bool(vessel.contents))
         self.grind_button.setEnabled(state.solid_mass_g > 0)
 
         self._fill_table(vessel, state)
         show_notes = bool(state.notes) and state.has_liquid
-        self.notes.setText("Model notes: " + "; ".join(state.notes))
+        self.notes.setText(tr("Model notes: ") + "; ".join(tr(note) for note in state.notes))
         self.notes.setVisible(show_notes)
         self._refresh_log()
 

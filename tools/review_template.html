@@ -202,6 +202,7 @@
       <button class="tab" data-tab="species" type="button">物种 <span class="count" id="tab-count-species"></span></button>
       <button class="tab" data-tab="reagents" type="button">试剂 <span class="count" id="tab-count-reagents"></span></button>
       <button class="tab" data-tab="rules" type="button">反应规则 <span class="count" id="tab-count-rules"></span></button>
+      <button class="tab" data-tab="logic" type="button">逻辑审查 <span class="count" id="tab-count-logic"></span></button>
     </nav>
   </div>
 </header>
@@ -347,7 +348,7 @@
     <div class="card">
       <div class="toolbar">
         <input id="rules-search" type="search" aria-label="搜索反应规则" placeholder="搜索名称 / ID / 方程式 / 物种 / 类型…">
-        <span class="field-label">类型</span>
+        <span class="field-label">执行路径</span>
         <select id="rules-kind" aria-label="按类型筛选"></select>
         <span class="field-label">家族</span>
         <select id="rules-family" aria-label="按反应家族筛选"></select>
@@ -363,10 +364,37 @@
       <div class="table-wrap">
         <table>
           <thead><tr>
-            <th>ID</th><th>名称</th><th>家族</th><th>类型</th><th>烈度</th>
+            <th>ID</th><th>名称</th><th>家族</th><th>执行路径</th><th>本征烈度</th>
             <th>方程式 / 说明</th><th>条件</th><th>Ksp</th><th>详情</th>
           </tr></thead>
           <tbody id="rules-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="logic">
+    <div class="section-title">
+      <h2>逻辑审查 <span class="muted" id="logic-total"></span></h2>
+      <div class="hint">自动结构校验与人工复核清单；通过项不等于完整化学验证</div>
+    </div>
+    <div class="stats" id="logic-summary"></div>
+    <div class="card">
+      <div class="toolbar">
+        <input id="logic-search" type="search" aria-label="搜索逻辑审查" placeholder="搜索对象 / 规则 ID / 证据…">
+        <span class="field-label">状态</span>
+        <select id="logic-severity" aria-label="按审查状态筛选"></select>
+        <span class="field-label">范围</span>
+        <select id="logic-area" aria-label="按审查范围筛选"></select>
+        <div class="spacer"></div>
+        <button class="btn" id="logic-reset" type="button">重置筛选</button>
+        <button class="btn" id="logic-export" type="button">导出当前 CSV</button>
+      </div>
+      <div class="rowcount" id="logic-count" style="padding:8px 14px 0"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>状态</th><th>范围</th><th>对象</th><th>审查结论</th><th>证据 / 适用边界</th><th>代码来源</th></tr></thead>
+          <tbody id="logic-body"></tbody>
         </table>
       </div>
     </div>
@@ -397,11 +425,12 @@ const DATA = /*__DATA_JSON__*/;
 
   const meta = DATA.meta;
   const counts = meta.counts;
-  const filtered = { species: [], reagents: [], rules: [] };
+  const filtered = { species: [], reagents: [], rules: [], logic: [] };
   const state = {
     species: { q: "", phase: "", element: "", charge: "", system: "" },
     reagents: { q: "", kind: "", category: "", element: "" },
-    rules: { q: "", family: "", kind: "", intensity: "", element: "" }
+    rules: { q: "", family: "", kind: "", intensity: "", element: "" },
+    logic: { q: "", severity: "", area: "" }
   };
 
   const phaseCls = { aq: "b-blue", s: "b-slate", g: "b-amber", l: "b-purple" };
@@ -562,6 +591,42 @@ const DATA = /*__DATA_JSON__*/;
     }).join("") : `<tr><td colspan="9" class="empty">没有匹配的反应规则</td></tr>`;
   }
 
+  function filterLogic() {
+    const st = state.logic;
+    const q = st.q.trim().toLowerCase();
+    return DATA.logic_checks.filter((r) => {
+      const haystack = `${r.subject} ${r.finding} ${r.evidence} ${r.rule_id} ${r.source}`.toLowerCase();
+      if (q && !haystack.includes(q)) return false;
+      if (st.severity && r.severity !== st.severity) return false;
+      if (st.area && r.area !== st.area) return false;
+      return true;
+    });
+  }
+
+  function renderLogic() {
+    const s = DATA.logic_summary;
+    const cards = [
+      ["自动校验错误", s.errors, "物种引用、条件、守恒或分类冲突"],
+      ["显式方程守恒", `${s.explicit_balanced} / ${s.explicit_checked}`, "元素与电荷"],
+      ["家族匹配一致", `${s.pair_aligned} / ${s.pair_checked}`, "具体规则与类级匹配器"],
+      ["需人工复核", s.reviews, "含简化模型边界与未展开计量式"]
+    ];
+    document.getElementById("logic-summary").innerHTML = cards.map(([label, value, sub]) => `
+      <div class="stat"><div class="number">${esc(value)}</div><div class="label">${esc(label)}</div><div class="sub">${esc(sub)}</div></div>`).join("");
+    const rows = filterLogic();
+    filtered.logic = rows;
+    document.getElementById("logic-total").textContent = `（${DATA.logic_checks.length}）`;
+    document.getElementById("logic-count").textContent = `显示 ${rows.length} / ${DATA.logic_checks.length} 项`;
+    const severityCls = { error: "b-red", review: "b-amber", pass: "b-green" };
+    const severityLabel = { error: "错误", review: "复核", pass: "通过" };
+    document.getElementById("logic-body").innerHTML = rows.length ? rows.map((r) => `<tr>
+      <td>${badge(severityLabel[r.severity] || r.severity, severityCls[r.severity] || "b-slate")}</td>
+      <td>${esc(r.area)}</td><td class="wraptext">${r.rule_id ? `<span class="id">${esc(r.rule_id)}</span><br>` : ""}${esc(r.subject)}</td>
+      <td class="wraptext">${esc(r.finding)}</td><td class="wraptext">${esc(r.evidence || "—")}</td>
+      <td class="id wraptext">${esc(r.source || "—")}</td>
+    </tr>`).join("") : `<tr><td colspan="6" class="empty">没有匹配的审查项</td></tr>`;
+  }
+
   function barChart(containerId, items, opts) {
     const el = document.getElementById(containerId);
     const max = Math.max(1, ...items.map((it) => it.count));
@@ -586,7 +651,8 @@ const DATA = /*__DATA_JSON__*/;
       ["酸碱/水解体系", counts.systems, "H₂CO₃ / HSO₄⁻ / 金属水解等"],
       ["有 ≥3 种相关试剂的元素", `${counts.elements_ge3} / ${counts.elements}`, "He / Ne / Ar 只有单质"],
       ["Ksp 沉淀规则", counts.precipitate, "BaSO₄ / PbI₂ / CaC₂O₄ / Ag₂CrO₄ 等"],
-      ["络合 / 卤素置换 / 氧化性酸", `${counts.complex} / ${counts.halogen} / ${counts.hno3}`, "Ag/Cu/Fe 络合、Cl₂/Br₂、Cu/Ag + HNO₃"]
+      ["络合 / 卤素置换 / 氧化性酸", `${counts.complex} / ${counts.halogen} / ${counts.hno3}`, "Ag/Cu/Fe 络合、Cl₂/Br₂、Cu/Ag + HNO₃"],
+      ["自动逻辑错误", DATA.logic_summary.errors, "结构/守恒/类级匹配检查；点开逻辑审查查看明细"]
     ];
     document.getElementById("stat-cards").innerHTML = cards.map(([label, value, sub]) => `
       <div class="stat">
@@ -603,7 +669,7 @@ const DATA = /*__DATA_JSON__*/;
     ].map(([label, value]) => `<span class="chip"><b>${value}</b> ${esc(label)}</span>`).join("");
     document.getElementById("coverage-line").textContent =
       `元素覆盖：${counts.elements_ge3} / ${counts.elements} 个元素有 ≥3 种相关试剂；` +
-      `反应规则按 ${counts.families} 个反应家族归类；执行类型 15 种，烈度 4 档。`;
+      `反应规则按 ${counts.families} 个反应家族归类；执行路径 15 种；逻辑错误 ${DATA.logic_summary.errors} 项，另有 ${DATA.logic_summary.reviews} 项需要人工复核。`;
     document.getElementById("systems-count").textContent = `（${counts.systems} 组）`;
 
     barChart("chart-reagent-categories", d.reagent_categories, { jump: { tab: "reagents", select: "reagents-category" } });
@@ -675,6 +741,9 @@ const DATA = /*__DATA_JSON__*/;
       headers = ["ID", "名称", "化学式", "类别", "状态", "Stock (M)", "组成", "溶剂", "摩尔质量", "密度", "危害", "颜色", "不透明度"];
       rows = filterReagents().map((r) => [r.id, r.name, r.formula_fmt, r.category_label, r.kind_label,
         r.stock_molarity, r.components_text, r.solvent_label, r.molar_mass, r.density, r.hazard, r.color_hex, r.opacity]);
+    } else if (kind === "logic") {
+      headers = ["状态", "范围", "对象", "规则 ID", "审查结论", "证据/适用边界", "代码来源"];
+      rows = filterLogic().map((r) => [r.severity, r.area, r.subject, r.rule_id, r.finding, r.evidence, r.source]);
     } else {
       headers = ["ID", "名称", "家族", "类型", "烈度", "方程式/说明", "条件", "Ksp", "速率", "原始 note"];
       rows = filterRules().map((r) => [r.id, r.name, r.family_label, r.kind_label, r.intensity_label,
@@ -686,7 +755,7 @@ const DATA = /*__DATA_JSON__*/;
 
   let currentTab = "overview";
   function activateTab(name) {
-    if (!["overview", "species", "reagents", "rules"].includes(name)) name = "overview";
+    if (!["overview", "species", "reagents", "rules", "logic"].includes(name)) name = "overview";
     currentTab = name;
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === name));
@@ -701,12 +770,19 @@ const DATA = /*__DATA_JSON__*/;
     document.getElementById("tab-count-species").textContent = counts.species;
     document.getElementById("tab-count-reagents").textContent = counts.reagents;
     document.getElementById("tab-count-rules").textContent = counts.rules;
+    document.getElementById("tab-count-logic").textContent = DATA.logic_checks.length;
     document.getElementById("foot").innerHTML =
       `数据来源：<code>chemcore/species.py</code>、<code>chemcore/catalog.py</code>、<code>chemcore/reactions.py</code>。` +
       ` 页面内搜索、筛选、CSV 导出均在本地浏览器完成，不联网。`;
     document.getElementById("print-btn").addEventListener("click", () => window.print());
     setupFilters();
     renderOverview();
+    const logicSeverity = document.getElementById("logic-severity");
+    logicSeverity.innerHTML = '<option value="">全部状态</option><option value="error">错误</option><option value="review">人工复核</option><option value="pass">通过</option>';
+    const logicAreas = [...new Set(DATA.logic_checks.map((r) => r.area))].sort();
+    document.getElementById("logic-area").innerHTML = '<option value="">全部范围</option>' +
+      logicAreas.map((area) => `<option value="${esc(area)}">${esc(area)}</option>`).join("");
+    renderLogic();
 
     document.getElementById("species-search").addEventListener("input", () => { syncSpeciesState(); renderSpecies(); });
     ["species-phase", "species-charge", "species-element", "species-system"].forEach((id) => {
@@ -743,6 +819,19 @@ const DATA = /*__DATA_JSON__*/;
       syncRulesState(); renderRules();
     });
     document.getElementById("rules-export").addEventListener("click", () => exportCsv("rules"));
+
+    document.getElementById("logic-search").addEventListener("input", () => {
+      state.logic.q = document.getElementById("logic-search").value || ""; renderLogic();
+    });
+    ["logic-severity", "logic-area"].forEach((id) => document.getElementById(id).addEventListener("change", () => {
+      state.logic.severity = document.getElementById("logic-severity").value || "";
+      state.logic.area = document.getElementById("logic-area").value || ""; renderLogic();
+    }));
+    document.getElementById("logic-reset").addEventListener("click", () => {
+      ["logic-search", "logic-severity", "logic-area"].forEach((id) => { document.getElementById(id).value = ""; });
+      state.logic = { q: "", severity: "", area: "" }; renderLogic();
+    });
+    document.getElementById("logic-export").addEventListener("click", () => exportCsv("logic"));
 
     renderSpecies();
     renderReagents();

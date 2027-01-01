@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from chemcore.instruments import INSTRUMENTS, Spectrum, build, sample_summary
 
 from . import theme as T
+from .i18n import tr
 
 
 class SpectrumPlot(QWidget):
@@ -116,7 +117,7 @@ class SpectrumPlot(QWidget):
             self._paint_line(painter, spectrum, to_px, to_py)
 
     def _placeholder(self) -> str:
-        return "No sample - select a vessel on the bench."
+        return tr("No sample - select a vessel on the bench.")
 
     def _paint_line(self, painter: QPainter, spectrum: Spectrum, to_px, to_py) -> None:
         polygon = QPolygonF([QPointF(to_px(x), to_py(y)) for x, y in zip(spectrum.x, spectrum.y)])
@@ -180,14 +181,14 @@ class InstrumentsDialog(QDialog):
     def __init__(self, experiment, parent=None) -> None:
         super().__init__(parent)
         self.experiment = experiment
-        self.setWindowTitle("Analytical instruments")
+        self.setWindowTitle(tr("Analytical instruments"))
         self.resize(980, 620)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        self.header = QLabel("No vessel selected")
+        self.header = QLabel(tr("No vessel selected"))
         self.header.setFont(T.font(11, True))
         layout.addWidget(self.header)
 
@@ -196,7 +197,7 @@ class InstrumentsDialog(QDialog):
         self.list = QListWidget()
         self.list.setMaximumWidth(150)
         for instrument_id, label in INSTRUMENTS:
-            item = QListWidgetItem(label)
+            item = QListWidgetItem(tr(label))
             item.setData(Qt.UserRole, instrument_id)
             self.list.addItem(item)
         self.list.setCurrentRow(0)
@@ -213,10 +214,10 @@ class InstrumentsDialog(QDialog):
         right.addWidget(self.caption)
 
         buttons = QHBoxLayout()
-        self.export_csv_button = QPushButton("Export CSV")
-        self.export_png_button = QPushButton("Export PNG")
-        self.refresh_button = QPushButton("Refresh")
-        close_button = QPushButton("Close")
+        self.export_csv_button = QPushButton(tr("Export CSV"))
+        self.export_png_button = QPushButton(tr("Export PNG"))
+        self.refresh_button = QPushButton(tr("Refresh"))
+        close_button = QPushButton(tr("Close"))
         buttons.addWidget(self.export_csv_button)
         buttons.addWidget(self.export_png_button)
         buttons.addStretch(1)
@@ -247,12 +248,12 @@ class InstrumentsDialog(QDialog):
         self.header.setText(sample_summary(vessel))
         if vessel is None:
             self.plot.set_spectrum(None)
-            self.caption.setText("Select a vessel on the bench, then reopen the instrument.")
+            self.caption.setText(tr("Select a vessel on the bench, then reopen the instrument."))
             return
         spectrum = build(self.instrument(), vessel)
         self.plot.set_spectrum(spectrum)
         peaks = ", ".join(f"{peak.label} @ {peak.x:g}" for peak in spectrum.peaks[:4])
-        self.caption.setText(spectrum.caption + (f"   Peaks: {peaks}" if peaks else ""))
+        self.caption.setText(tr(spectrum.caption) + (f"   {tr('Peaks:')} {peaks}" if peaks else ""))
 
     # ----------------------------------------------------------------- export
     def _export_csv(self) -> None:
@@ -264,7 +265,7 @@ class InstrumentsDialog(QDialog):
         if not path:
             return
         Path(path).write_text(spectrum.to_csv(), encoding="utf-8")
-        self.caption.setText(f"Saved {path}")
+        self.caption.setText(f"{tr('Saved ')}{path}")
 
     def _export_png(self) -> None:
         name = f"{self.instrument()}_{self.experiment.selected.label.replace(' ', '_')}.png"
@@ -272,4 +273,4 @@ class InstrumentsDialog(QDialog):
         if not path:
             return
         self.plot.grab().save(path)
-        self.caption.setText(f"Saved {path}")
+        self.caption.setText(f"{tr('Saved ')}{path}")

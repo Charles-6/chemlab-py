@@ -336,7 +336,7 @@ def _reagent_sheet(wb: Workbook, data: dict) -> None:
 
 def _rules_sheet(wb: Workbook, data: dict) -> None:
     headers = [
-        "ID", "名称", "反应家族", "类型", "类型代码", "烈度",
+        "ID", "名称", "反应家族", "执行路径", "kind 代码", "本征烈度",
         "方程式 / 说明", "条件", "Ksp", "速率", "原始备注",
     ]
     rows = []
@@ -381,6 +381,23 @@ def _systems_sheet(wb: Workbook, data: dict) -> None:
     )
 
 
+def _logic_sheet(wb: Workbook, data: dict) -> None:
+    headers = ["状态", "范围", "对象", "规则 ID", "审查结论", "证据 / 适用边界", "代码来源"]
+    rows = [[
+        {"error": "错误", "review": "人工复核", "pass": "通过"}.get(item["severity"], item["severity"]),
+        item["area"], item["subject"], item["rule_id"], item["finding"], item["evidence"], item["source"],
+    ] for item in data["logic_checks"]]
+    ws = _make_sheet(
+        wb, "逻辑审查", headers, rows,
+        [13, 18, 34, 34, 62, 72, 44],
+        wrap_cols={3, 5, 6, 7}, tab_color="DC2626",
+    )
+    for row_idx, item in enumerate(data["logic_checks"], start=2):
+        color = {"error": "FEE2E2", "review": "FEF3C7", "pass": "DCFCE7"}.get(item["severity"])
+        if color:
+            ws.cell(row=row_idx, column=1).fill = PatternFill("solid", fgColor=color)
+
+
 def _notes_sheet(wb: Workbook, data: dict) -> None:
     ws = wb.create_sheet("说明")
     ws.sheet_properties.tabColor = "64748B"
@@ -399,6 +416,7 @@ def _notes_sheet(wb: Workbook, data: dict) -> None:
         ("试剂工作表", "686 个 REAGENTS；溶液 Stock 为 stock_molarity；组成中：溶液按每 L stock、固/液按每 g、气体按每 mol 列出；空溶液组分主要来自溶剂。"),
         ("反应规则工作表", "338 条 RULES，方程式/说明与条件由规则字段生成；Ksp 与速率保留数值列，便于排序筛选。"),
         ("规则原始字段", "保留 ReactionRule 的全部原始字段，列名即字段名；可用于与 chemcore/reactions.py 逐项对照。"),
+        ("逻辑审查", "自动检查显式方程的元素/电荷守恒、家族匹配、规则引用与条件字段；未显式表示酸碱/溶剂物种的规则列为人工复核。自动通过不代表完整化学验证。"),
         ("酸碱体系", "40 组 AcidBaseSystem，成员按 pKa 顺序列出。"),
         ("筛选", "在物种、试剂、反应规则、规则原始字段、酸碱体系工作表中，点击表头右侧筛选箭头；每个表格首行已冻结。"),
         ("HTML 版", "review/chemlab_v7.1_data_review.html 提供搜索、下拉筛选、颜色色块、字段展开与 CSV 导出。"),
@@ -423,6 +441,7 @@ def write_workbook(data: dict, path: Path) -> None:
     _rules_sheet(wb, data)
     _raw_rules_sheet(wb, data)
     _systems_sheet(wb, data)
+    _logic_sheet(wb, data)
     _notes_sheet(wb, data)
     wb.move_sheet("统计", 5)
     wb.active = 0

@@ -5,10 +5,11 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -27,6 +28,7 @@ from . import theme as T
 from .elements_dialog import ElementsDialog
 from .instruments import InstrumentsDialog
 from .items import RubberBandItem
+from .i18n import language, set_language, tr
 from .panels import InspectorPanel, LibraryPanel
 from .paint import PaintContext
 from .script_dialog import ScriptDialog
@@ -72,7 +74,9 @@ QLabel#sectionTitle {{ color: {T.MUTED.name()}; font-weight: 600; }}
 class MainWindow(QMainWindow):
     def __init__(self, experiment: Experiment | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("ChemLab v7 - Python reconstruction")
+        self.language_settings = QSettings("ChemLab", "ChemLab")
+        set_language(str(self.language_settings.value("language", "en")))
+        self.setWindowTitle(tr("ChemLab v7 - Python reconstruction"))
         self.resize(1500, 950)
         self.setStyleSheet(STYLE)
 
@@ -109,14 +113,19 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         self.addToolBar(bar)
 
+        self.actions: dict[str, QAction] = {}
+        self.action_tips: dict[str, str] = {}
+
         def action(text: str, slot, shortcut: str | None = None, tip: str = "") -> QAction:
-            act = QAction(text, self)
+            act = QAction(tr(text), self)
             act.triggered.connect(slot)
             if shortcut:
                 act.setShortcut(QKeySequence(shortcut))
             if tip:
-                act.setToolTip(tip)
+                act.setToolTip(tr(tip))
             bar.addAction(act)
+            self.actions[text] = act
+            self.action_tips[text] = tip
             return act
 
         action("New", self._new_experiment, "Ctrl+N", "Empty bench")
@@ -148,7 +157,17 @@ class MainWindow(QMainWindow):
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         bar.addWidget(spacer)
 
-        self.run_state = QLabel("PAUSED")
+        self.language_label = QLabel(tr("Language"))
+        bar.addWidget(self.language_label)
+        self.language_combo = QComboBox()
+        self.language_combo.setToolTip("Language")
+        self.language_combo.addItem(tr("English"), "en")
+        self.language_combo.addItem(tr("Simplified Chinese"), "zh")
+        self.language_combo.setCurrentIndex(1 if language() == "zh" else 0)
+        self.language_combo.currentIndexChanged.connect(self._change_language)
+        bar.addWidget(self.language_combo)
+
+        self.run_state = QLabel(tr("PAUSED"))
         self.run_state.setStyleSheet(
             f"color: {T.MUTED.name()}; font-weight: 600; padding: 0 8px;"
         )
@@ -268,6 +287,27 @@ class MainWindow(QMainWindow):
         self.view.fit_contents()
         self._refresh_all()
 
+    def _change_language(self, index: int) -> None:
+        language = self.language_combo.itemData(index)
+        if not language:
+            return
+        set_language(language)
+        self.language_settings.setValue("language", language)
+        self._retranslate()
+
+    def _retranslate(self) -> None:
+        self.setWindowTitle(tr("ChemLab v7 - Python reconstruction"))
+        self.language_label.setText(tr("Language"))
+        self.language_combo.setItemText(0, tr("English"))
+        self.language_combo.setItemText(1, tr("Simplified Chinese"))
+        for key, act in self.actions.items():
+            act.setText(tr("Pause" if key == "Run" and self.running else key))
+            if self.action_tips[key]:
+                act.setToolTip(tr(self.action_tips[key]))
+        self.run_state.setText(tr("RUNNING" if self.running else "PAUSED"))
+        self.library.set_language()
+        self.inspector.set_language()
+
     # ----------------------------------------------------------------- actions
     def _new_experiment(self) -> None:
         self._replace_experiment(Experiment())
@@ -276,23 +316,23 @@ class MainWindow(QMainWindow):
         self._replace_experiment(Experiment.demo())
 
     def _open(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open experiment", str(DEFAULT_SAVE.parent), "JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Open experiment"), str(DEFAULT_SAVE.parent), "JSON (*.json)")
         if not path:
             return
         try:
             self._replace_experiment(Experiment.load(path))
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Could not open", str(error))
+            QMessageBox.warning(self, tr("Could not open"), str(error))
 
     def _save(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Save experiment", str(DEFAULT_SAVE), "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save experiment"), str(DEFAULT_SAVE), "JSON (*.json)")
         if not path:
             return
         try:
             self.experiment.save(path)
         except OSError as error:
-            QMessageBox.warning(self, "Could not save", str(error))
-        self.status.showMessage(f"Saved {Path(path).name}", 6000)
+            QMessageBox.warning(self, tr("Could not save"), str(error))
+        self.status.showMessage(f"{tr('Saved ')}{Path(path).name}", 6000)
 
     def _undo(self) -> None:
         self.experiment.undo()
@@ -302,8 +342,8 @@ class MainWindow(QMainWindow):
 
     def _toggle_run(self) -> None:
         self.running = not self.running
-        self.run_action.setText("Pause" if self.running else "Run")
-        self.run_state.setText("RUNNING" if self.running else "PAUSED")
+        self.run_action.setText(tr("Pause" if self.running else "Run"))
+        self.run_state.setText(tr("RUNNING" if self.running else "PAUSED"))
         self.run_state.setStyleSheet(
             f"color: {T.GREEN.name() if self.running else T.MUTED.name()}; font-weight: 600; padding: 0 8px;"
         )
@@ -326,33 +366,33 @@ class MainWindow(QMainWindow):
     def _toggle_grid(self) -> None:
         self.experiment.settings.show_grid = not self.experiment.settings.show_grid
         self.scene.update()
-        self.status.showMessage(f"Grid {'on' if self.experiment.settings.show_grid else 'off'}", 3000)
+        self.status.showMessage(tr(f"Grid {'on' if self.experiment.settings.show_grid else 'off'}"), 3000)
 
     def _toggle_ports(self) -> None:
         self.experiment.settings.show_ports = not self.experiment.settings.show_ports
         self.ctx.show_ports = self.experiment.settings.show_ports
         self.scene.refresh_states()
         self.status.showMessage(
-            f"Port markers {'on' if self.experiment.settings.show_ports else 'off'}", 3000
+            tr(f"Port markers {'on' if self.experiment.settings.show_ports else 'off'}"), 3000
         )
 
     def _screenshot(self) -> None:
         stamp = time.strftime("%Y%m%d_%H%M%S")
         path = Path.cwd() / f"chemlab_{stamp}.png"
         self.grab().save(str(path))
-        self.status.showMessage(f"Screenshot saved to {path.name}", 6000)
+        self.status.showMessage(f"{tr('Screenshot')}：{path.name}", 6000)
 
     def _toggle_library(self) -> None:
         visible = not self.library.isVisible()
         self.library.setVisible(visible)
-        self.status.showMessage(f"Library {'shown' if visible else 'hidden'}", 3000)
+        self.status.showMessage(tr(f"Library {'shown' if visible else 'hidden'}"), 3000)
 
     def _toggle_environment(self) -> None:
         settings = self.experiment.settings
         settings.show_environment = not settings.show_environment
         self.scene.update()
         self.status.showMessage(
-            f"Lab environment {'shown' if settings.show_environment else 'hidden'}", 3000
+            tr(f"Lab environment {'shown' if settings.show_environment else 'hidden'}"), 3000
         )
     def _open_elements(self) -> None:
         dialog = ElementsDialog(self._filter_library_element, self)
@@ -375,7 +415,7 @@ class MainWindow(QMainWindow):
     def _on_reagent(self, reagent_id: str, amount: float, molarity: float) -> None:
         vessel = self.experiment.selected
         if vessel is None:
-            self.experiment.say("Select a vessel first, then dispense a reagent.")
+            self.experiment.say(tr("Select a vessel first, then dispense a reagent."))
             self.status.showMessage(self.experiment.status, 5000)
             return
         self.experiment.add_reagent(vessel.id, reagent_id, amount, molarity)

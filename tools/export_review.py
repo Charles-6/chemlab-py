@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
@@ -25,16 +25,18 @@ if str(ROOT) not in sys.path:
 
 from chemcore.catalog import CATEGORIES, REAGENTS  # noqa: E402
 from chemcore.elements import ELEMENTS  # noqa: E402
-from chemcore.formula import elements_in  # noqa: E402
+from chemcore.formula import elements_in, parse_formula  # noqa: E402
 from chemcore.intensity import ReactionIntensity  # noqa: E402
 from chemcore.reaction_classes import FAMILY_ORDER, REACTION_FAMILIES  # noqa: E402
-from chemcore.reactions import RULES, ReactionRule  # noqa: E402
+from chemcore.reactions import RULES, ReactionRule, families_for_pair  # noqa: E402
 from chemcore.species import (  # noqa: E402
     SPECIES,
     SYSTEM_BY_ID,
     SYSTEM_MEMBERSHIP,
     SYSTEMS,
 )
+
+ELEMENTS_BY_SYMBOL = {element.symbol: element for element in ELEMENTS}
 
 HTML_NAME = "chemlab_v7.1_data_review.html"
 XLSX_NAME = "chemlab_v7.1_data_review.xlsx"
@@ -60,7 +62,7 @@ RULE_KIND_LABELS = {
     "oxalate_acid": "草酸盐+酸",
     "phosphate_acid": "磷酸盐+酸",
     "fluoride_acid": "氟化物+酸",
-    "displacement": "置换/氧化还原/络合",
+    "displacement": "共用执行分支（置换/络合）",
     "base": "两性碱溶",
     "metal_water": "金属+水",
     "degas": "脱气",
@@ -81,7 +83,7 @@ KIND_ORDER = ("solution", "solid", "gas", "liquid")
 FIELD_LABELS = {
     "id": "ID id",
     "name": "名称 name",
-    "kind": "类型 kind",
+    "kind": "执行路径 kind",
     "solid": "固体/燃料 solid",
     "ion": "离子 ion",
     "also": "其他产物 also",
@@ -274,6 +276,221 @@ def _sort_key_category(category: str) -> int:
         return CATEGORY_ORDER.index(category)
     except ValueError:
         return len(CATEGORY_ORDER)
+
+
+def _balance_residual(rule: ReactionRule) -> dict[str, float] | None:
+    """Return atom/charge residual for rules whose explicit fields are complete.
+
+    Acid/base and degassing pathways intentionally omit solvent/proton species,
+    so they are marked for manual review instead of being called unbalanced.
+    """
+    if rule.kind not in {"precipitate", "combustion", "displacement"}:
+        return None
+    reactants: list[tuple[str, float]] = []
+    products: list[tuple[str, float]] = []
+    if rule.kind == "precipitate":
+        reactants.extend((sid, coeff) for sid, coeff in (
+            (rule.ion, rule.ion_coeff), (rule.partner_ion, rule.partner_coeff)
+        ) if sid)
+        if rule.product_solid:
+            products.append((rule.product_solid, rule.product_solid_coeff))
+    else:
+        if rule.solid:
+            reactants.append((rule.solid, 1.0))
+        if rule.partner_ion:
+            reactants.append((rule.partner_ion, rule.partner_coeff))
+        products.extend((sid, coeff) for sid, coeff in (
+            (rule.ion, rule.ion_coeff), (rule.also, rule.also_coeff),
+            (rule.gas, rule.gas_per_mol), (rule.product_solid, rule.product_solid_coeff),
+            (rule.co_ion, rule.co_ion_coeff),
+        ) if sid)
+
+    totals = (defaultdict(float), defaultdict(float))
+    for side, terms in enumerate((reactants, products)):
+        for species_id, coefficient in terms:
+            species = SPECIES[species_id]
+            for element, count in parse_formula(species.formula).items():
+                totals[side][element] += count * coefficient
+            totals[side]["charge"] += species.charge * coefficient
+    residual = {
+        key: totals[0][key] - totals[1][key]
+        for key in set(totals[0]) | set(totals[1])
+        if abs(totals[0][key] - totals[1][key]) > 1e-8
+    }
+    return residual
+
+
+def _rule_pair(rule: ReactionRule) -> tuple[str, str] | None:
+    if rule.family == "metal_acid" and rule.solid:
+        return rule.solid, "h+"
+    if rule.family == "metal_water" and rule.solid:
+        return rule.solid, "h2o"
+    if rule.family.startswith("acid_") and rule.solid:
+        return "h+", rule.solid
+    if rule.family == "amphoteric_base" and rule.solid:
+        return rule.solid, "oh-"
+    if rule.family == "precipitation" and rule.ion and rule.partner_ion:
+        return rule.ion, rule.partner_ion
+    if rule.family in {
+        "metal_displacement", "fe3_oxidation", "halogen_displacement",
+        "combustion", "complexation",
+    } and rule.solid and rule.partner_ion:
+        return rule.solid, rule.partner_ion
+    return None
+
+
+def _logic_review_rows() -> tuple[list[dict], dict]:
+    """Run structural checks and produce explicit manual-review work items."""
+    rows: list[dict] = []
+
+    def add(severity: str, area: str, subject: str, finding: str,
+            evidence: str = "", rule_id: str = "", source: str = "") -> None:
+        rows.append({
+            "severity": severity, "area": area, "subject": subject,
+            "finding": finding, "evidence": evidence, "rule_id": rule_id,
+            "source": source,
+        })
+
+    family_ids = set(REACTION_FAMILIES)
+    modes = {rule.kind for rule in RULES}
+    unknown_refs = 0
+    bad_fields = 0
+    formula_checked = 0
+    component_refs_checked = 0
+    explicit_checked = 0
+    explicit_balanced = 0
+    pair_checked = 0
+    pair_aligned = 0
+    manual_stoich = 0
+
+    ids = [rule.id for rule in RULES]
+    for duplicate in sorted(key for key, count in Counter(ids).items() if count > 1):
+        add("error", "注册", duplicate, "规则 ID 重复", "同一 ID 会让筛选和追踪产生歧义", duplicate, "chemcore/reactions.py")
+    for mode in sorted(modes):
+        families = sorted({rule.family for rule in RULES if rule.kind == mode})
+        if len(families) > 1:
+            add(
+                "review", "分类/执行", mode,
+                "一个执行路径承载多个化学家族；逐项检查分派条件是否仍清晰",
+                "家族：" + "、".join(FAMILY_LABELS.get(item, item) for item in families),
+                source="chemcore/reactions.py",
+            )
+
+    for rule in RULES:
+        if rule.family not in family_ids:
+            add("error", "家族注册", rule.name, "规则引用了未登记家族", rule.family, rule.id, "chemcore/reactions.py")
+        refs = [rule.solid, rule.ion, rule.also, rule.gas, rule.product_solid, rule.partner_ion, rule.co_ion]
+        missing = [item for item in refs if item and item not in SPECIES]
+        if missing:
+            unknown_refs += 1
+            add("error", "物种引用", rule.name, "规则引用了不存在的物种", ", ".join(missing), rule.id, "chemcore/reactions.py")
+        if rule.rate < 0 or (rule.ksp is not None and rule.ksp <= 0):
+            bad_fields += 1
+            add("error", "参数约束", rule.name, "速率或 Ksp 超出允许范围", f"rate={rule.rate}; Ksp={rule.ksp}", rule.id, "chemcore/reactions.py")
+        if rule.min_ph is not None and rule.max_ph is not None and rule.min_ph > rule.max_ph:
+            bad_fields += 1
+            add("error", "条件约束", rule.name, "pH 下限高于上限", f"{rule.min_ph:g} > {rule.max_ph:g}", rule.id, "chemcore/reactions.py")
+        if (rule.partner_min_molarity is not None and rule.partner_max_molarity is not None
+                and rule.partner_min_molarity >= rule.partner_max_molarity):
+            bad_fields += 1
+            add("error", "条件约束", rule.name, "浓度窗口为空或倒置", rule.id, rule.id, "chemcore/reactions.py")
+
+        pair = _rule_pair(rule)
+        if pair:
+            matched = families_for_pair(*pair)
+            pair_checked += 1
+            if rule.family in matched:
+                pair_aligned += 1
+            else:
+                add("error", "家族匹配", rule.name, "具体规则与类级配对器不一致",
+                    f"pair={pair[0]} + {pair[1]}; returned={matched}", rule.id,
+                    "chemcore/reaction_classes.py")
+
+        residual = _balance_residual(rule)
+        if residual is None:
+            manual_stoich += 1
+            add("review", "计量守恒", rule.name,
+                "规则字段省略了参与反应的溶剂、H⁺/OH⁻ 或气液平衡物种；需按完整净离子方程人工复核",
+                f"mode={rule.kind}; family={rule.family}; note={rule.note}", rule.id,
+                "chemcore/reactions.py")
+        else:
+            explicit_checked += 1
+            if not residual:
+                explicit_balanced += 1
+            else:
+                pretty = ", ".join(f"{key}: {value:+g}" for key, value in sorted(residual.items()))
+                add("error", "计量守恒", rule.name, "显式反应式元素或电荷不守恒",
+                    pretty, rule.id, "chemcore/reactions.py")
+
+    for species in SPECIES.values():
+        try:
+            calculated_mass = parse_formula(species.formula)
+            formula_checked += 1
+        except ValueError:
+            add("review", "物种数据", species.name, "化学式不是元素组成式，不能自动校验摩尔质量",
+                f"formula={species.formula}; 当前列为非化学式/混合物描述需人工确认",
+                species.id, "chemcore/species.py")
+            continue
+        expected_mass = sum(
+            ELEMENTS_BY_SYMBOL[symbol].atomic_mass * amount
+            for symbol, amount in calculated_mass.items()
+        )
+        if abs(expected_mass - species.molar_mass) > 0.02:
+            add("error", "物种数据", species.name, "登记摩尔质量与化学式计算值不一致",
+                f"formula={species.formula}; calculated={expected_mass:.5f}; stored={species.molar_mass:.5f}",
+                species.id, "chemcore/species.py; chemcore/elements.py")
+        if species.epsilon < 0 or (species.density is not None and species.density <= 0):
+            add("error", "物种数据", species.name, "光谱参数或密度超出允许范围",
+                f"epsilon={species.epsilon}; density={species.density}", species.id, "chemcore/species.py")
+
+    for reagent in REAGENTS:
+        missing_components = [species_id for species_id, _amount in reagent.components if species_id not in SPECIES]
+        if missing_components:
+            add("error", "试剂组成", reagent.name, "组成引用了未登记物种",
+                ", ".join(missing_components), reagent.id, "chemcore/catalog.py")
+        else:
+            component_refs_checked += len(reagent.components)
+
+    used_families = {rule.family for rule in RULES}
+    for family_id in sorted(family_ids - used_families):
+        add("review", "家族覆盖", family_id, "有家族定义但没有具体规则", "检查是否是有意预留", source="chemcore/reaction_classes.py")
+
+    # Whole-model checks are shown as rows so the review tab remains auditable.
+    rows.extend([
+        {"severity": "pass" if explicit_checked == explicit_balanced else "error",
+         "area": "汇总校验", "subject": "显式方程守恒",
+         "finding": f"{explicit_balanced}/{explicit_checked} 条显式规则通过元素与电荷守恒检查",
+         "evidence": "仅检查字段完整表达的沉淀、燃烧及置换/络合规则；其他规则不会被误判为不守恒",
+         "rule_id": "", "source": "tools/export_review.py"},
+        {"severity": "pass" if pair_checked == pair_aligned else "error",
+         "area": "汇总校验", "subject": "家族匹配",
+         "finding": f"{pair_aligned}/{pair_checked} 条可配对规则与类级匹配器一致",
+         "evidence": "氧化性酸需要金属、H⁺、NO₃⁻ 三方条件；脱气为单物种过程，列作上下文规则",
+         "rule_id": "", "source": "tools/export_review.py"},
+        {"severity": "review", "area": "模型边界", "subject": "酸碱规则计量式",
+         "finding": f"{manual_stoich} 条规则依赖未显式写入规则字段的酸碱/溶剂物种",
+         "evidence": "请结合 h_per_mol、base_per_mol、反应备注与 equilibrium 求解核对净离子式",
+         "rule_id": "", "source": "chemcore/reactions.py + chemcore/equilibrium.py"},
+        {"severity": "review", "area": "模型边界", "subject": "Ksp 求解策略",
+         "finding": "Ag(I) 卤化物/拟卤化物与金属氢氧化物由平衡求解；其他多种沉淀按 Ksp 顺序贪心处理",
+         "evidence": "共享离子的多固相竞争属于近似；查看 chemistry/equilibrium.py 与 reactions.precipitate()",
+         "rule_id": "", "source": "chemcore/equilibrium.py; chemcore/reactions.py"},
+        {"severity": "review", "area": "模型边界", "subject": "事件烈度",
+         "finding": "规则本征烈度与实际进度速率、温度共同给出可视化事件烈度",
+         "evidence": "用于气泡/液面现象，不是反应热或安全性结论",
+         "rule_id": "", "source": "chemcore/reaction_model.py; chemcore/phenomena.py"},
+    ])
+    summary = {
+        "checks": len(rows), "errors": sum(row["severity"] == "error" for row in rows),
+        "reviews": sum(row["severity"] == "review" for row in rows),
+        "explicit_checked": explicit_checked, "explicit_balanced": explicit_balanced,
+        "pair_checked": pair_checked, "pair_aligned": pair_aligned,
+        "manual_stoich": manual_stoich, "unknown_refs": unknown_refs,
+        "bad_fields": bad_fields, "formula_checked": formula_checked,
+        "component_refs_checked": component_refs_checked,
+    }
+    rows.sort(key=lambda row: ({"error": 0, "review": 1, "pass": 2}.get(row["severity"], 3), row["area"], row["subject"]))
+    return rows, summary
 
 
 def build_data() -> dict:
@@ -515,6 +732,8 @@ def build_data() -> dict:
             )
         ],
     }
+    logic_rows, logic_summary = _logic_review_rows()
+
     assert len(species_rows) == len(SPECIES), "species export is incomplete"
     assert len(reagent_rows) == len(REAGENTS), "reagent export is incomplete"
     assert len(rule_rows) == len(RULES), "rule export is incomplete"
@@ -524,6 +743,8 @@ def build_data() -> dict:
         "species": species_rows,
         "reagents": reagent_rows,
         "rules": rule_rows,
+        "logic_checks": logic_rows,
+        "logic_summary": logic_summary,
         "systems": systems,
         "elements": [
             {"symbol": element.symbol, "name": element.name, "z": element.z}
