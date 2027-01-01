@@ -35,3 +35,15 @@ class ReactionIntensity(StrEnum):
             "vigorous": "剧烈",
             "violent": "暴烈",
         }[self.value]
+
+    @classmethod
+    def from_strength(cls, strength: float) -> "ReactionIntensity":
+        """Map a bounded observable-strength score to the four display bands."""
+        value = max(0.0, min(1.0, strength))
+        if value < 0.35:
+            return cls.MILD
+        if value < 0.58:
+            return cls.MODERATE
+        if value < 0.82:
+            return cls.VIGOROUS
+        return cls.VIOLENT

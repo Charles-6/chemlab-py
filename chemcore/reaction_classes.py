@@ -88,12 +88,13 @@ _COMPLEX_SUBSTRATES = frozenset({
 _AMPHOTERIC_ELEMENTS = frozenset({"Al", "Zn", "Si"})
 
 #: Strong/weak proton donors that can act as the "acid" side of a pair.
-#: H+ is the operational acid; the first member of each acid/base system is
-#: included only when its formula actually contains hydrogen.
+#: Proton donors accepted by generic acid-family matching. Hydrogen peroxide
+#: is omitted here: in metal mixtures its relevant chemistry is redox, and
+#: labelling it as a generic metal-acid reaction is misleading.
 _ACID_SPECIES = frozenset({"h+"} | {
     system.species[0]
     for system in SYSTEMS
-    if system.species and "H" in elements_in(SPECIES[system.species[0]].formula)
+    if system.species and system.species[0] != "h2o2" and "H" in elements_in(SPECIES[system.species[0]].formula)
 })
 
 _SOLID_CODE_CLASS = {
@@ -254,6 +255,8 @@ def classify_species(species_id: str) -> frozenset[str]:
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True, slots=True)
 class ReactionFamily:
+    """Chemical reaction family, independent of the engine execution mode."""
+
     id: str
     label: str
     reactant_classes: tuple[frozenset[str], ...]

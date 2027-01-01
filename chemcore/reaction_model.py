@@ -1,9 +1,8 @@
 """Reaction data model: rule, event and report.
 
-The rule model lives apart from the engine so class/family compilers can build
-rules without importing the execution loop.  ``family`` is the reaction class
-(metal_acid, acid_carbonate, precipitation, ...); ``intensity`` is the tag
-consumed by the phenomenon layer.
+``family`` describes the chemical transformation, ``execution_mode`` selects
+the engine pathway, and rule ``intensity`` is the intrinsic severity prior.
+Events retain that prior and expose a condition-adjusted effective intensity.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ P_ATM = 101.325
 class ReactionRule:
     id: str
     name: str
-    kind: str                       # execution shape: metal_acid | ... | degas
+    kind: str                       # legacy field: engine pathway, not family
     solid: str | None = None
     ion: str | None = None          # dissolved product / precipitation cation
     also: str | None = None         # second product / degassing precursor
@@ -50,7 +49,14 @@ class ReactionRule:
     ksp: float | None = None
     # v7.2: class-based family and severity tag
     family: str = "generic"
+    # Intrinsic severity is a chemical-rule prior. Events combine it with
+    # conditions and observed progress to obtain their effective intensity.
     intensity: ReactionIntensity = ReactionIntensity.MODERATE
+
+    @property
+    def execution_mode(self) -> str:
+        """Engine pathway, kept distinct from the chemical ``family``."""
+        return self.kind
 
 
 @dataclass(slots=True)
@@ -62,6 +68,7 @@ class ReactionEvent:
     note: str = ""
     intensity: ReactionIntensity = ReactionIntensity.MODERATE
     family: str = "generic"
+    intrinsic_intensity: ReactionIntensity = ReactionIntensity.MODERATE
 
     @property
     def progress(self) -> str:
@@ -91,3 +98,24 @@ class ReactionReport:
     @property
     def intensity_strength(self) -> float:
         return self.intensity.strength if self.intensity is not None else 0.0
+
+
+def effective_intensity(
+    intrinsic: ReactionIntensity,
+    *,
+    extent_mol: float,
+    dt: float,
+    temperature_c: float,
+) -> ReactionIntensity:
+    """Estimate observable event intensity from rule prior and actual conditions.
+
+    This is a display/phenomena scale, not a thermodynamic or safety rating.
+    Progress rate carries the simulated concentration, limiting-reagent and
+    surface effects; temperature contributes a bounded condition multiplier.
+    """
+    rate = max(0.0, extent_mol) / max(dt, 1e-12)
+    rate_score = min(1.0, rate / (rate + 0.002))
+    temp_factor = min(1.6, max(0.55, 1.0 + (temperature_c - 25.0) * 0.006))
+    condition_score = min(1.0, rate_score * temp_factor)
+    score = 0.60 * intrinsic.strength + 0.40 * condition_score
+    return ReactionIntensity.from_strength(score)

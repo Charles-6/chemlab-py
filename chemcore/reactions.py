@@ -38,6 +38,7 @@ from .reaction_model import (
     ReactionEvent,
     ReactionReport,
     ReactionRule,
+    effective_intensity,
 )
 from .reaction_classes import (
     ANION,
@@ -151,9 +152,9 @@ def _extent(
 ) -> float:
     if dt <= 0:
         return 0.0
-    if rule.kind == "precipitate":
+    if rule.execution_mode == "precipitate":
         return 0.0
-    if rule.kind == "degas":
+    if rule.execution_mode == "degas":
         return solid_mol  # handled by the caller with volume
 
     if rule.min_temp_c is not None and temperature_c < rule.min_temp_c:
@@ -163,7 +164,7 @@ def _extent(
     if rule.partner_max_molarity is not None and partner_molarity >= rule.partner_max_molarity:
         return 0.0
     if (
-        rule.kind in {"metal_acid", "metal_water"}
+        rule.execution_mode in {"metal_acid", "metal_water"}
         and rule.solid in _PASSIVATED_SOLIDS
         and nitrate_molarity >= 10.0
         and ph < 1.0
@@ -179,24 +180,24 @@ def _extent(
         return 0.0
 
     limit = solid_mol
-    if rule.kind in _ACID_KINDS:
+    if rule.execution_mode in _ACID_KINDS:
         if rule.h_per_mol <= 0:
             return 0.0
         acid = max(0.0, proton_capacity) / rule.h_per_mol
         limit = min(limit, acid)
         if rule.partner_ion is not None and rule.partner_coeff > 0:
             limit = min(limit, max(0.0, partner_mol) / rule.partner_coeff)
-    elif rule.kind == "displacement":
+    elif rule.execution_mode == "displacement":
         if rule.partner_coeff <= 0:
             return 0.0
         limit = min(limit, max(0.0, partner_mol) / rule.partner_coeff)
-    elif rule.kind == "base":
+    elif rule.execution_mode == "base":
         if rule.base_per_mol <= 0:
             return 0.0
         limit = min(limit, max(0.0, hydroxide_mol) / rule.base_per_mol)
-    elif rule.kind == "metal_water":
+    elif rule.execution_mode == "metal_water":
         pass
-    elif rule.kind == "combustion":
+    elif rule.execution_mode == "combustion":
         if rule.partner_coeff <= 0:
             return 0.0
         limit = min(limit, max(0.0, partner_mol) / rule.partner_coeff)
@@ -226,11 +227,13 @@ def apply(
 
     volume_l = max(0.0, volume_ml) / 1000.0
     hydroxide_mol = (10.0 ** (ph - 14.0)) * volume_l if volume_l > 0 else 0.0
+    acid_left = max(0.0, proton_capacity)
+    base_left = hydroxide_mol
     nitrate_molarity = contents.get("no3-", 0.0) / volume_l if volume_l > 0 else 0.0
     for rule in RULES:
-        if rule.kind == "precipitate":
+        if rule.execution_mode == "precipitate":
             continue
-        if rule.kind == "degas":
+        if rule.execution_mode == "degas":
             if volume_l <= 0:
                 continue
             dissolved = contents.get(rule.also or "", 0.0)
@@ -251,13 +254,17 @@ def apply(
             report.events.append(
                 ReactionEvent(
                     rule.id, rule.name, extent, gas=rule.gas, note=rule.note,
-                    intensity=rule.intensity, family=rule.family,
+                    intensity=effective_intensity(
+                        rule.intensity, extent_mol=extent, dt=dt,
+                        temperature_c=temperature_c,
+                    ),
+                    intrinsic_intensity=rule.intensity, family=rule.family,
                 )
             )
             report.gas_rate_mol_s += extent * rule.gas_per_mol / dt
             continue
 
-        if volume_l <= 0 and rule.kind != "combustion":
+        if volume_l <= 0 and rule.execution_mode != "combustion":
             continue
         solid_mol = contents.get(rule.solid or "", 0.0)
         partner_mol = contents.get(rule.partner_ion or "", 0.0)
@@ -266,8 +273,8 @@ def apply(
             rule,
             solid_mol=solid_mol,
             ph=ph,
-            proton_capacity=proton_capacity,
-            hydroxide_mol=hydroxide_mol,
+            proton_capacity=acid_left,
+            hydroxide_mol=base_left,
             partner_mol=partner_mol,
             grind_factor=grind_factor,
             dt=dt,
@@ -277,6 +284,12 @@ def apply(
         )
         if extent <= 1e-12:
             continue
+
+        # Every reaction in this step shares the same finite acid/base pool.
+        if rule.h_per_mol > 0:
+            acid_left = max(0.0, acid_left - extent * rule.h_per_mol)
+        if rule.base_per_mol > 0:
+            base_left = max(0.0, base_left - extent * rule.base_per_mol)
 
         contents[rule.solid] = solid_mol - extent
         if contents[rule.solid] <= 1e-15:
@@ -307,7 +320,11 @@ def apply(
         report.events.append(
             ReactionEvent(
                 rule.id, rule.name, extent, gas=rule.gas, note=rule.note,
-                intensity=rule.intensity, family=rule.family,
+                intensity=effective_intensity(
+                    rule.intensity, extent_mol=extent, dt=dt,
+                    temperature_c=temperature_c,
+                ),
+                intrinsic_intensity=rule.intensity, family=rule.family,
             )
         )
 
@@ -374,7 +391,8 @@ def precipitate(contents: dict[str, float], volume_ml: float) -> list[ReactionEv
         events.append(
             ReactionEvent(
                 rule.id, rule.name, extent, note=rule.note,
-                intensity=rule.intensity, family=rule.family,
+                intensity=rule.intensity, intrinsic_intensity=rule.intensity,
+                family=rule.family,
             )
         )
     return events
@@ -881,7 +899,7 @@ def _supplement_rules() -> list[ReactionRule]:
 _SUPPLEMENT_RULES = tuple(_supplement_rules())
 PRECIPITATION_RULES: tuple[ReactionRule, ...] = tuple(
     sorted(
-        (rule for rule in _SUPPLEMENT_RULES if rule.kind == "precipitate"),
+        (rule for rule in _SUPPLEMENT_RULES if rule.execution_mode == "precipitate"),
         key=lambda rule: rule.ksp if rule.ksp is not None else 0.0,
     )
 )
