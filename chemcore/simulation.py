@@ -30,7 +30,7 @@ def step(experiment, dt: float) -> None:
     _flow(experiment, dt)
     _relieve(experiment)
     for vessel in experiment.vessels:
-        chemistry.reconcile(vessel, dt)
+        chemistry.reconcile(vessel, dt, atmosphere=experiment.settings.atmosphere)
 
 
 # ---------------------------------------------------------------------------
@@ -161,8 +161,8 @@ def _transfer(experiment, source, target, volume_ml: float) -> None:
 
     stayed = transfer_material(source, target, volume_ml)
     if stayed > 0:
-        chemistry.reconcile(source)
-        chemistry.reconcile(target)
+        chemistry.reconcile(source, atmosphere=experiment.settings.atmosphere)
+        chemistry.reconcile(target, atmosphere=experiment.settings.atmosphere)
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +181,7 @@ def _relieve(experiment) -> None:
         for species_id in [s for s in vessel.contents if SPECIES[s].phase is Phase.GAS and s != "air"]:
             vessel.contents[species_id] = 0.0
         vessel.contents = {s: m for s, m in vessel.contents.items() if m > 1e-15}
-        chemistry.reconcile(vessel)
+        chemistry.reconcile(vessel, atmosphere=experiment.settings.atmosphere)
         experiment.say(
             f"Pressure in {vessel.label} blew the stopper off ({state.pressure_kpa:.0f} kPa)."
         )

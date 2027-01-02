@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import chemistry, simulation
+from .atmosphere import ATMOSPHERES
 from .apparatus import Connection, PortRef, can_connect, port_kind
 from .catalog import APPARATUS_BY_ID, reagent as get_reagent
 from .species import SPECIES, Phase
@@ -33,6 +34,7 @@ class ExperimentSettings:
     show_grid: bool = False
     show_ports: bool = True
     show_environment: bool = True
+    atmosphere: str = "air"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -43,11 +45,15 @@ class ExperimentSettings:
             "show_grid": self.show_grid,
             "show_ports": self.show_ports,
             "show_environment": self.show_environment,
+            "atmosphere": self.atmosphere,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ExperimentSettings":
         settings = cls()
+        requested_atmosphere = data.get("atmosphere", "air")
+        if requested_atmosphere in ATMOSPHERES:
+            settings.atmosphere = str(requested_atmosphere)
         for key in (
             "safety_mode", "hood_on", "faucet_on", "snap_to_grid",
             "show_grid", "show_ports", "show_environment",
@@ -189,6 +195,8 @@ class Experiment:
             self._pump(**payload)
         elif kind == "set_temp":
             self._set_temp(**payload)
+        elif kind == "set_atmosphere":
+            self._set_atmosphere(**payload)
         else:  # pragma: no cover - defensive
             raise ValueError(f"unknown command {kind}")
 
@@ -272,7 +280,7 @@ class Experiment:
                 temp_c=22.0,
                 necks=max(1, min(10, int(necks))) if definition.id == "round_flask" else 1,
             )
-            chemistry.reconcile(vessel)
+            self._reconcile(vessel)
             created.append(vessel)
             self.vessels.append(vessel)
         if created:
@@ -291,7 +299,7 @@ class Experiment:
             return
         portion = definition.portion(max(0.0, amount), molarity)
         added = vessel.add_portion(portion, respect_capacity=True)
-        chemistry.reconcile(vessel)
+        self._reconcile(vessel)
         self.emit_event(
             "dispense",
             vessel_id=vessel.id,
@@ -339,7 +347,7 @@ class Experiment:
             return
         vessel.sealed = True
         vessel.seal_plug = vessel.seal_plug or "glass_plug"
-        chemistry.reconcile(vessel)
+        self._reconcile(vessel)
         self.emit_event("seal", vessel_id=vessel.id)
         self.say(f"Sealed {vessel.label}.")
 
@@ -348,7 +356,7 @@ class Experiment:
         if vessel is None:
             return
         vessel.sealed = False
-        chemistry.reconcile(vessel)
+        self._reconcile(vessel)
         self.emit_event("unseal", vessel_id=vessel.id)
         self.say(f"Unsealed {vessel.label}.")
 
@@ -357,7 +365,7 @@ class Experiment:
         if vessel is None:
             return
         vessel.clear()
-        chemistry.reconcile(vessel)
+        self._reconcile(vessel)
         self.say(f"Emptied and rinsed {vessel.label}.")
 
     def _transfer(self, source_id: str, target_id: str, volume_ml: float) -> None:
@@ -366,8 +374,8 @@ class Experiment:
         if source is None or target is None or source is target:
             return
         moved = transfer_material(source, target, volume_ml)
-        chemistry.reconcile(source)
-        chemistry.reconcile(target)
+        self._reconcile(source)
+        self._reconcile(target)
         if moved > 0:
             self.emit_event(
                 "transfer",
@@ -438,7 +446,21 @@ class Experiment:
         if vessel is None:
             return
         vessel.temp_c = float(temp_c)
-        chemistry.reconcile(vessel)
+        self._reconcile(vessel)
+
+    def set_atmosphere(self, atmosphere: str) -> None:
+        self.perform(Command("set_atmosphere", {"atmosphere": atmosphere}))
+
+    def _set_atmosphere(self, atmosphere: str) -> None:
+        if atmosphere not in ATMOSPHERES:
+            raise ValueError(f"unknown atmosphere {atmosphere}")
+        self.settings.atmosphere = atmosphere
+        for vessel in self.vessels:
+            self._reconcile(vessel)
+        self.say(f"Laboratory atmosphere set to {atmosphere}.")
+
+    def _reconcile(self, vessel: Vessel, dt: float = 0.0):
+        return chemistry.reconcile(vessel, dt, atmosphere=self.settings.atmosphere)
 
     # ------------------------------------------------------------- geometry
     def balance_target(self, balance: Vessel) -> Vessel | None:
@@ -472,7 +494,7 @@ class Experiment:
         self.selected_id = data.get("selected_id")
         self.settings = ExperimentSettings.from_dict(data.get("settings", {}))
         for vessel in self.vessels:
-            chemistry.reconcile(vessel)
+            self._reconcile(vessel)
         self.dirty = True
 
     @property
@@ -535,7 +557,7 @@ class Experiment:
         experiment.connections = [Connection.from_dict(c) for c in data.get("connections", [])]
         experiment.selected_id = data.get("selected_id")
         for vessel in experiment.vessels:
-            chemistry.reconcile(vessel)
+            experiment._reconcile(vessel)
         return experiment
 
     def save(self, path: Path | str = DEFAULT_SAVE) -> Path:
@@ -564,7 +586,7 @@ class Experiment:
         flask.add_portion(get_reagent("naoh").portion(40))
         flask.add_portion(get_reagent("phenolphthalein").portion(1, 0.001))
         for vessel in experiment.vessels:
-            chemistry.reconcile(vessel)
+            experiment._reconcile(vessel)
             vessel.agitation = 0.0
         experiment.say("Demo bench loaded: copper sulfate and an alkaline indicator.")
         return experiment

@@ -99,7 +99,7 @@ def pressure_kpa(gas_mol: float, volume_ml: float, max_volume_ml: float, temp_c:
 # ---------------------------------------------------------------------------
 # reconcile
 # ---------------------------------------------------------------------------
-def reconcile(vessel, dt: float = 0.0) -> VesselState:
+def reconcile(vessel, dt: float = 0.0, *, atmosphere: str = "air") -> VesselState:
     """Bring a vessel to equilibrium, optionally advancing kinetics by ``dt``.
 
     Writes the equilibrium speciation back into ``vessel.contents`` and caches
@@ -121,6 +121,9 @@ def reconcile(vessel, dt: float = 0.0) -> VesselState:
         report = reactions.apply(
             vessel.contents, vessel.volume_ml, ph, capacity, dt, grind,
             temperature_c=vessel.temp_c,
+            headspace_ml=headspace_ml(vessel.volume_ml, vessel.max_volume_ml),
+            sealed=vessel.sealed,
+            atmosphere=atmosphere,
         )
 
     equilibrium = solve(vessel.contents, vessel.volume_ml, vessel.temp_c)

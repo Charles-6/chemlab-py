@@ -31,6 +31,8 @@ TEXT = {
     "Port markers on": "\u7aef\u53e3\u6807\u8bb0\uff1a\u5f00", "Port markers off": "\u7aef\u53e3\u6807\u8bb0\uff1a\u5173",
     "Library shown": "\u5df2\u663e\u793a\u8bd5\u5242\u5e93", "Library hidden": "\u5df2\u9690\u85cf\u8bd5\u5242\u5e93",
     "Lab environment shown": "\u5df2\u663e\u793a\u5b9e\u9a8c\u5ba4\u73af\u5883", "Lab environment hidden": "\u5df2\u9690\u85cf\u5b9e\u9a8c\u5ba4\u73af\u5883",
+    "Atmosphere": "\u5b9e\u9a8c\u6c14\u6c1b", "Air": "\u7a7a\u6c14", "Nitrogen atmosphere": "\u6c2e\u6c14\u6c14\u6c1b",
+    "Argon atmosphere": "\u6c29\u6c14\u6c14\u6c1b", "Helium atmosphere": "\u6c26\u6c14\u6c14\u6c1b", "Neon atmosphere": "\u6c16\u6c14\u6c14\u6c1b",
     "Open experiment": "\u6253\u5f00\u5b9e\u9a8c", "Save experiment": "\u4fdd\u5b58\u5b9e\u9a8c", "Could not open": "\u65e0\u6cd5\u6253\u5f00", "Could not save": "\u65e0\u6cd5\u4fdd\u5b58",
     "Select a vessel first, then dispense a reagent.": "\u8bf7\u5148\u9009\u62e9\u5668\u76bf\uff0c\u518d\u52a0\u5165\u8bd5\u5242\u3002",
     "No selection": "\u672a\u9009\u62e9\u5668\u76bf", "Composition": "\u7ec4\u6210", "Species": "\u7269\u79cd",

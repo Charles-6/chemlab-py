@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QMenu,
     QSizePolicy,
     QSplitter,
     QToolBar,
@@ -156,6 +157,24 @@ class MainWindow(QMainWindow):
         action("Grid", self._toggle_grid, "Ctrl+G")
         action("Ports", self._toggle_ports, "Ctrl+P")
         action("Lab", self._toggle_environment, "Ctrl+Shift+L", "Show/hide the lab fixtures")
+        self.atmosphere_button = QToolButton()
+        self.atmosphere_button.setText(tr("Atmosphere"))
+        self.atmosphere_button.setPopupMode(QToolButton.InstantPopup)
+        self.atmosphere_menu = QMenu(self.atmosphere_button)
+        self.atmosphere_actions: dict[str, QAction] = {}
+        for atmosphere, label in (
+            ("air", "Air"), ("nitrogen", "Nitrogen atmosphere"),
+            ("argon", "Argon atmosphere"), ("helium", "Helium atmosphere"),
+            ("neon", "Neon atmosphere"),
+        ):
+            atmosphere_action = QAction(tr(label), self, checkable=True)
+            atmosphere_action.triggered.connect(
+                lambda _checked=False, selected=atmosphere: self.experiment.set_atmosphere(selected)
+            )
+            self.atmosphere_actions[atmosphere] = atmosphere_action
+            self.atmosphere_menu.addAction(atmosphere_action)
+        self.atmosphere_button.setMenu(self.atmosphere_menu)
+        bar.addWidget(self.atmosphere_button)
         action("Library", self._toggle_library, "Ctrl+L")
         bar.addSeparator()
         action("Elements", self._open_elements, "Ctrl+Shift+E", "Stable elements and isotope data")
@@ -241,6 +260,8 @@ class MainWindow(QMainWindow):
         self.status.showMessage(self.experiment.status, 6000)
         self.undo_action.setEnabled(self.experiment.can_undo)
         self.redo_action.setEnabled(self.experiment.can_redo)
+        for atmosphere, atmosphere_action in self.atmosphere_actions.items():
+            atmosphere_action.setChecked(atmosphere == self.experiment.settings.atmosphere)
 
     def _consume_events(self) -> None:
         for event in self.experiment.events:
@@ -297,6 +318,13 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(tr("ChemLab v7 - Python reconstruction"))
         self.language_button.setText("EN" if language() == "zh" else "中文")
         self.language_button.setToolTip(tr("Switch language"))
+        self.atmosphere_button.setText(tr("Atmosphere"))
+        for atmosphere, label in (
+            ("air", "Air"), ("nitrogen", "Nitrogen atmosphere"),
+            ("argon", "Argon atmosphere"), ("helium", "Helium atmosphere"),
+            ("neon", "Neon atmosphere"),
+        ):
+            self.atmosphere_actions[atmosphere].setText(tr(label))
         for key, act in self.actions.items():
             act.setText(tr("Pause" if key == "Run" and self.running else key))
             if self.action_tips[key]:

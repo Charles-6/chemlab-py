@@ -30,11 +30,13 @@ tag.  The phenomenon layer (``chemcore.phenomena``) consumes the event tags;
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from . import atmosphere as atmosphere_model
 from .intensity import ReactionIntensity
 from .reaction_model import (
     HENRY_CO2,
     HENRY_SO2,
-    P_ATM,
     ReactionEvent,
     ReactionReport,
     ReactionRule,
@@ -216,6 +218,9 @@ def apply(
     dt: float,
     grind_factor: float = 1.0,
     temperature_c: float = 25.0,
+    headspace_ml: float | None = None,
+    sealed: bool = False,
+    atmosphere: str = "air",
 ) -> ReactionReport:
     """Advance every applicable rule by ``dt`` seconds.
 
@@ -226,6 +231,14 @@ def apply(
         return report
 
     volume_l = max(0.0, volume_ml) / 1000.0
+    ambient_available = {}
+    if not sealed and headspace_ml:
+        ambient_available = {
+            species_id: atmosphere_model.gas_moles_in_volume(
+                species_id, atmosphere, headspace_ml, temperature_c,
+            )
+            for species_id, _fraction in atmosphere_model.composition(atmosphere)
+        }
     hydroxide_mol = (10.0 ** (ph - 14.0)) * volume_l if volume_l > 0 else 0.0
     acid_left = max(0.0, proton_capacity)
     base_left = hydroxide_mol
@@ -241,9 +254,16 @@ def apply(
                 continue
             henry = rule.henry or HENRY_CO2
             p_gas = (dissolved / volume_l) / henry
-            if p_gas <= P_ATM:
+            ambient_partial_pressure = atmosphere_model.partial_pressure_kpa(rule.gas or "", atmosphere)
+            if rule.gas == "so2(g)":
+                ambient_partial_pressure = max(ambient_partial_pressure, 1e-6)
+            if sealed and headspace_ml and headspace_ml > 0:
+                gas_moles = contents.get(rule.gas or "", 0.0)
+                existing_pressure = gas_moles * 8.314462618 * (temperature_c + 273.15) / (headspace_ml / 1000.0)
+                ambient_partial_pressure = max(ambient_partial_pressure, existing_pressure)
+            if p_gas <= ambient_partial_pressure:
                 continue
-            excess_fraction = 1.0 - P_ATM / p_gas
+            excess_fraction = 1.0 - ambient_partial_pressure / p_gas
             extent = dissolved * excess_fraction * min(1.0, rule.rate * dt)
             if extent <= 1e-12:
                 continue
@@ -267,7 +287,7 @@ def apply(
         if volume_l <= 0 and rule.execution_mode != "combustion":
             continue
         solid_mol = contents.get(rule.solid or "", 0.0)
-        partner_mol = contents.get(rule.partner_ion or "", 0.0)
+        partner_mol = contents.get(rule.partner_ion or "", 0.0) + ambient_available.get(rule.partner_ion or "", 0.0)
         partner_molarity = partner_mol / volume_l if volume_l > 0 else 0.0
         extent = _extent(
             rule,
@@ -301,7 +321,12 @@ def apply(
             contents[rule.also] = contents.get(rule.also, 0.0) + extent * rule.also_coeff
         if rule.partner_ion:
             consumed = extent * rule.partner_coeff
-            remaining = contents.get(rule.partner_ion, 0.0) - consumed
+            stored = contents.get(rule.partner_ion, 0.0)
+            stored_consumed = min(stored, consumed)
+            remaining = stored - stored_consumed
+            ambient_available[rule.partner_ion] = max(
+                0.0, ambient_available.get(rule.partner_ion, 0.0) - (consumed - stored_consumed),
+            )
             if remaining > 1e-15:
                 contents[rule.partner_ion] = remaining
             else:
