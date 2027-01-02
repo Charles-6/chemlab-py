@@ -47,7 +47,7 @@ def _shadow(painter: QPainter, rect: QRectF) -> None:
     painter.drawEllipse(QRectF(rect.left() - 12, rect.bottom() - 2, rect.width() + 24, 12))
 
 
-def _glass_body(painter: QPainter, path: QPainterPath, rect: QRectF) -> None:
+def _glass_body(painter: QPainter, path: QPainterPath, rect: QRectF, luster: float = 0.78, roughness: float = 0.16) -> None:
     gradient = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
     gradient.setColorAt(0.0, T.GLASS_TINT_TOP)
     gradient.setColorAt(0.55, QColor(255, 255, 255, 40))
@@ -58,11 +58,12 @@ def _glass_body(painter: QPainter, path: QPainterPath, rect: QRectF) -> None:
 
     # vertical specular highlight
     highlight = QPainterPath()
+    width = rect.width() * (0.035 + 0.12 * roughness)
     highlight.addRoundedRect(
-        QRectF(rect.left() + rect.width() * 0.12, rect.top() + 8, rect.width() * 0.10, rect.height() * 0.62),
-        3, 3,
+        QRectF(rect.left() + rect.width() * 0.12, rect.top() + 8, width, rect.height() * 0.62),
+        max(1.0, width / 3), max(1.0, width / 3),
     )
-    painter.setBrush(QColor(255, 255, 255, 120))
+    painter.setBrush(QColor(255, 255, 255, round(35 + 150 * luster)))
     painter.drawPath(highlight.intersected(path))
 
 
@@ -85,10 +86,12 @@ def _liquid(painter: QPainter, type_id: str, rect: QRectF, state, time_s: float,
         QRectF(rect.left(), surface_y - 3.0, rect.width(), 6.0)
     )
     meniscus = meniscus.intersected(glass.glass_path(type_id, rect.width(), rect.height()))
-    lighter = QColor(colour)
-    lighter = lighter.lighter(118)
-    lighter.setAlpha(170)
-    painter.setBrush(lighter)
+    # Surface reflection is independent from solution colour and solute.
+    surface = QLinearGradient(rect.left(), surface_y - 2, rect.left(), surface_y + 3)
+    surface.setColorAt(0.0, QColor(255, 255, 255, 132))
+    surface.setColorAt(0.45, QColor(255, 255, 255, 38))
+    surface.setColorAt(1.0, QColor(255, 255, 255, 0))
+    painter.setBrush(QBrush(surface))
     painter.drawPath(meniscus)
 
     # a readable surface line even for almost colourless solutions; it wobbles
@@ -156,14 +159,23 @@ def _sediment(painter: QPainter, type_id: str, rect: QRectF, state) -> None:
     mound.lineTo(rect.right(), base)
     mound.closeSubpath()
     painter.setPen(Qt.NoPen)
-    painter.setBrush(QColor(148, 163, 184, 220))
+    sediment_colour = QColor(*state.phenomena.sediment_colour, 220)
+    painter.setBrush(sediment_colour)
     painter.drawPath(mound.intersected(path))
     # grain speckle
-    painter.setBrush(QColor(203, 213, 225, 230))
+    grain_colour = QColor(*state.phenomena.sediment_colour, 230).lighter(120)
+    painter.setBrush(grain_colour)
     for index in range(6):
         x = rect.left() + 5 + (index * 29) % max(1, int(rect.width() - 10))
         y = base - thickness * 0.5 - (index % 2) * 2
         painter.drawEllipse(QPointF(x, y), 1.0 + (index % 2) * 0.6, 1.0)
+    luster = state.phenomena.sediment_luster
+    if luster > 0.22:
+        pen = QPen(QColor(255, 255, 255, round(18 + 100 * luster)))
+        pen.setWidthF(max(0.45, 1.0 - 0.55 * state.phenomena.sediment_roughness))
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawLine(QPointF(rect.left() + rect.width() * 0.34, base - thickness * 0.78), QPointF(rect.left() + rect.width() * 0.55, base - thickness * 0.78))
 
 
 def _graduations(painter: QPainter, type_id: str, rect: QRectF) -> None:
@@ -253,7 +265,7 @@ def paint_vessel(painter: QPainter, vessel, ctx: PaintContext, selected: bool, h
 
 def _paint_glassware(painter: QPainter, vessel, rect: QRectF, ctx: PaintContext, state) -> None:
     path = glass.glass_path(vessel.type_id, rect.width(), rect.height())
-    _glass_body(painter, path, rect)
+    _glass_body(painter, path, rect, vessel.definition.luster, vessel.definition.roughness)
     _liquid(painter, vessel.type_id, rect, state, ctx.time_s, vessel.agitation)
     _sediment(painter, vessel.type_id, rect, state)
     _graduations(painter, vessel.type_id, rect)
@@ -541,6 +553,12 @@ def _paint_plug(painter: QPainter, vessel, rect: QRectF) -> None:
     painter.setPen(QPen(T.GLASS_OUTLINE))
     painter.setBrush(colour)
     painter.drawPolygon(polygon)
+    if vessel.definition.material == "glass":
+        painter.setPen(QPen(QColor(255, 255, 255, round(30 + 145 * vessel.definition.luster)), max(0.7, 2.0 * (1 - vessel.definition.roughness))))
+        painter.drawLine(QPointF(rect.left() + 5, rect.top() + 4), QPointF(rect.left() + 7, rect.bottom() - 5))
+    elif vessel.definition.material == "rubber":
+        painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
+        painter.drawLine(QPointF(rect.left() + 5, rect.top() + 5), QPointF(rect.right() - 6, rect.top() + 5))
 
 
 def _paint_tube(painter: QPainter, vessel, rect: QRectF) -> None:

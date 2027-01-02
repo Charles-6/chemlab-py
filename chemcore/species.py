@@ -43,6 +43,7 @@ class Species:
     hazard: str = ""
     # Reserved normalized surface-reflection hint; not rendered yet.
     luster: float = 0.0
+    roughness: float = 0.72
 
     @property
     def is_ion(self) -> bool:

@@ -39,6 +39,7 @@ class Reagent:
     molar_mass: float = 0.0
     # Reserved normalized surface-reflection hint; the renderer does not use it yet.
     luster: float = 0.0
+    roughness: float = 0.72
 
     @property
     def is_solution(self) -> bool:
@@ -123,6 +124,23 @@ class ApparatusDef:
     is_heater: bool = False
     is_measuring: bool = False
     necks: int = 1
+    material: str = "auto"
+    luster: float = 0.72
+    roughness: float = 0.18
+
+    def __post_init__(self) -> None:
+        if self.material != "auto":
+            return
+        material = "glass" if self.category in ("glassware", "volumetric") or self.id in {"glass_tube", "glass_plug"} else "metal"
+        if self.id == "rubber_plug":
+            material = "rubber"
+        elif self.id in {"ring_mat"}:
+            material = "porcelain"
+        elif self.id in {"stir_rod", "microscope_slide"}:
+            material = "glass"
+        object.__setattr__(self, "material", material)
+        object.__setattr__(self, "luster", {"glass": 0.78, "metal": 0.68, "porcelain": 0.24, "rubber": 0.08}[material])
+        object.__setattr__(self, "roughness", {"glass": 0.16, "metal": 0.34, "porcelain": 0.62, "rubber": 0.86}[material])
 
     @property
     def holds_liquid(self) -> bool:

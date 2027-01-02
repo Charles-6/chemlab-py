@@ -48,6 +48,9 @@ class Phenomena:
     surface_wobble: float
     reaction_intensity: ReactionIntensity | None
     reaction_strength: float
+    sediment_colour: tuple[int, int, int] = (148, 163, 184)
+    sediment_luster: float = 0.08
+    sediment_roughness: float = 0.92
 
 
 def colour_of(equilibrium: Equilibrium, *, has_liquid: bool) -> tuple[tuple[int, int, int], float]:
@@ -120,6 +123,18 @@ def build_phenomena(vessel, equilibrium: Equilibrium, report: ReactionReport) ->
         for species_id, mol in vessel.contents.items()
         if mol > 0 and SPECIES[species_id].phase is Phase.SOLID
     )
+    solid_rows = [
+        (SPECIES[sid], mol * SPECIES[sid].molar_mass)
+        for sid, mol in vessel.contents.items()
+        if mol > 0 and SPECIES[sid].phase is Phase.SOLID
+    ]
+    solid_weight = sum(mass for _species, mass in solid_rows)
+    if solid_weight:
+        sediment_colour = tuple(round(sum((sp.color or (148, 163, 184))[i] * mass for sp, mass in solid_rows) / solid_weight) for i in range(3))
+        sediment_luster = sum(sp.luster * mass for sp, mass in solid_rows) / solid_weight
+        sediment_roughness = sum(sp.roughness * mass for sp, mass in solid_rows) / solid_weight
+    else:
+        sediment_colour, sediment_luster, sediment_roughness = (148, 163, 184), 0.08, 0.92
     boiling = has_liquid and vessel.temp_c >= BOILING_C and not vessel.sealed
     bubbles = bubble_effect(
         has_liquid=has_liquid,
@@ -145,4 +160,7 @@ def build_phenomena(vessel, equilibrium: Equilibrium, report: ReactionReport) ->
         surface_wobble=surface_wobble(report),
         reaction_intensity=report.intensity,
         reaction_strength=report.intensity_strength,
+        sediment_colour=sediment_colour,
+        sediment_luster=sediment_luster,
+        sediment_roughness=sediment_roughness,
     )
