@@ -19,7 +19,7 @@ from .elements import ELEMENTS
 from .formula import elements_in
 from .inorganic import (
     ACID_ION_BY_SYMBOL,
-    ACTIVITY_ORDER,
+    ACTIVITY_RANK,
     ELEMENT_SPECIES,
     SOLID_META,
     WATER_METALS,
@@ -58,6 +58,7 @@ CATION = "cation"
 ANION = "anion"
 CHROMATE = "chromate"
 SULFATE = "sulfate"
+PEROXIDE = "peroxide"
 
 _METAL_CATEGORIES = frozenset({
     "alkali metal",
@@ -75,6 +76,7 @@ _AMPHOTERIC_SPECIES = frozenset({
     "al(s)", "zn(s)", "si(s)",
 })
 _UNSTABLE_ACIDS = frozenset({"h2co3", "h2so3"})
+_PEROXIDE_SPECIES = frozenset({"h2o2", "na2o2(s)", "bao2(s)"})
 _FUEL_SPECIES = frozenset({
     "c(s)", "s8(s)", "p4(s)", "mg(s)", "al(s)", "fe(s)", "cu(s)",
     "zn(s)", "h2(g)", "ch4(g)",
@@ -171,10 +173,14 @@ class _ProfileCache:
             classes.add(ACID)
         if species_id == "oh-":
             classes.add(BASE)
+        if species_id in {"nh3", "co3", "hco3-"}:
+            classes.add(BASE)
         if species_id in _ACID_SPECIES:
             classes.add(ACID)
         if species_id in _UNSTABLE_ACIDS:
             classes.update({UNSTABLE_ACID, ACID})
+        if species_id in _PEROXIDE_SPECIES:
+            classes.add(PEROXIDE)
         if species_id == "no3-":
             classes.add(NITRATE)
         if species_id in _HALOGEN_SPECIES:
@@ -210,6 +216,7 @@ class _ProfileCache:
         # Aqueous oxyanions and halides.
         ion_classes = {
             "co3": CARBONATE,
+            "hco3-": CARBONATE,
             "so3": SULFITE,
             "s2-": SULFIDE,
             "c2o4": OXALATE,
@@ -262,6 +269,7 @@ class ReactionFamily:
     reactant_classes: tuple[frozenset[str], ...]
     description: str
     default_intensity: ReactionIntensity
+    execution_mode: str = "kinetic"
 
 
 def _family(
@@ -270,10 +278,11 @@ def _family(
     *roles: frozenset[str],
     description: str,
     intensity: ReactionIntensity = ReactionIntensity.MODERATE,
+    execution_mode: str = "kinetic",
 ) -> ReactionFamily:
     return ReactionFamily(
         id=id, label=label, reactant_classes=tuple(roles),
-        description=description, default_intensity=intensity,
+        description=description, default_intensity=intensity, execution_mode=execution_mode,
     )
 
 
@@ -282,6 +291,7 @@ FAMILY_ORDER: tuple[str, ...] = (
     "metal_water",
     "acid_oxide",
     "acid_hydroxide",
+    "neutralization",
     "acid_carbonate",
     "acid_sulfite",
     "acid_sulfide",
@@ -297,6 +307,8 @@ FAMILY_ORDER: tuple[str, ...] = (
     "combustion",
     "complexation",
     "degas",
+    "peroxide_hydrolysis",
+    "peroxide_decomposition",
 )
 
 REACTION_FAMILIES: dict[str, ReactionFamily] = {family.id: family for family in (
@@ -317,6 +329,11 @@ REACTION_FAMILIES: dict[str, ReactionFamily] = {family.id: family for family in 
     _family(
         "acid_hydroxide", "酸 + 氢氧化物", frozenset({ACID}), frozenset({HYDROXIDE}),
         description="氢氧化物被酸中和",
+    ),
+    _family(
+        "neutralization", "酸 + 碱（溶液中和）", frozenset({ACID}), frozenset({BASE}),
+        description="水溶液中的 H+ 与 OH- 形成水，由酸碱平衡层处理",
+        execution_mode="equilibrium",
     ),
     _family(
         "acid_carbonate", "酸 + 碳酸盐", frozenset({ACID}), frozenset({CARBONATE}),
@@ -357,7 +374,7 @@ REACTION_FAMILIES: dict[str, ReactionFamily] = {family.id: family for family in 
     ),
     _family(
         "oxidising_acid", "金属 + 氧化性酸", frozenset({METAL}), frozenset({NITRATE}),
-        description="Cu/Ag 与不同浓度的硝酸反应放出 NO/NO2",
+        description="金属与硝酸反应，按浓度和金属活性竞争生成 H2、NO、N2、NH4+ 或 NO2",
     ),
     _family(
         "precipitation", "难溶盐析出", frozenset({METAL_ION}), frozenset({ANION}),
@@ -383,11 +400,73 @@ REACTION_FAMILIES: dict[str, ReactionFamily] = {family.id: family for family in 
         description="H2CO3/H2SO3 超过亨利饱和后放出气体",
         intensity=ReactionIntensity.MILD,
     ),
+    _family(
+        "peroxide_hydrolysis", "过氧化物水解", frozenset({PEROXIDE}), frozenset({WATER}),
+        description="过氧化物与水反应，可能放热并生成过氧化氢",
+        intensity=ReactionIntensity.VIGOROUS,
+    ),
+    _family(
+        "peroxide_decomposition", "过氧化氢分解", frozenset({PEROXIDE}),
+        description="过氧化氢放热分解为水和氧气",
+        intensity=ReactionIntensity.VIGOROUS,
+    ),
 )}
 
 assert set(REACTION_FAMILIES) == set(FAMILY_ORDER)
 
+# Orthogonal reaction axes. A single family can belong to several axes: for
+# example, metal displacement is both a single-displacement pattern and redox.
+_FAMILY_AXES: dict[str, tuple[str, ...]] = {
+    "metal_acid": ("pattern:single_displacement", "redox:yes", "medium:aqueous_solution"),
+    "metal_water": ("pattern:single_displacement", "redox:yes", "medium:aqueous_solution"),
+    "metal_displacement": ("pattern:single_displacement", "redox:yes", "medium:aqueous_solution"),
+    "fe3_oxidation": ("pattern:metal_redox", "redox:yes", "medium:aqueous_solution"),
+    "oxidising_acid": ("pattern:oxidising_acid", "redox:yes", "medium:aqueous_solution"),
+    "halogen_displacement": ("pattern:single_displacement", "redox:yes", "medium:aqueous_solution"),
+    "acid_oxide": ("pattern:neutralization", "driving_force:weak_electrolyte_water", "medium:aqueous_solution"),
+    "acid_hydroxide": ("pattern:neutralization", "driving_force:weak_electrolyte_water", "medium:aqueous_solution"),
+    "neutralization": ("pattern:neutralization", "driving_force:weak_electrolyte_water", "medium:aqueous_solution"),
+    "acid_carbonate": ("pattern:metathesis", "driving_force:gas", "medium:aqueous_solution"),
+    "acid_sulfite": ("pattern:metathesis", "driving_force:gas", "medium:aqueous_solution"),
+    "acid_sulfide": ("pattern:metathesis", "driving_force:gas", "medium:aqueous_solution"),
+    "acid_oxalate": ("pattern:acid_base", "driving_force:weak_electrolyte", "medium:aqueous_solution"),
+    "acid_phosphate": ("pattern:acid_base", "driving_force:weak_electrolyte", "medium:aqueous_solution"),
+    "acid_fluoride": ("pattern:acid_base", "driving_force:weak_electrolyte", "medium:aqueous_solution"),
+    "precipitation": ("pattern:metathesis", "driving_force:precipitate", "medium:aqueous_solution"),
+    "amphoteric_base": ("pattern:amphoteric_dissolution", "redox:conditional", "medium:aqueous_solution"),
+    "combustion": ("pattern:combustion", "redox:yes", "condition:heat", "medium:aqueous_or_gas"),
+    "complexation": ("pattern:complexation", "driving_force:complex_formation", "medium:aqueous_solution"),
+    "degas": ("pattern:decomposition", "driving_force:gas", "medium:aqueous_solution"),
+    "peroxide_hydrolysis": ("pattern:hydrolysis", "condition:exothermic", "medium:aqueous_solution"),
+    "peroxide_decomposition": ("pattern:decomposition", "redox:yes", "redox_process:disproportionation", "driving_force:gas", "condition:exothermic", "medium:aqueous_solution"),
+}
+
+
+def classifications_for_family(family_id: str) -> tuple[str, ...]:
+    """Return independent pattern, redox, driving-force and medium tags."""
+    tags = _FAMILY_AXES.get(family_id, ("pattern:unclassified", "medium:unspecified"))
+    if not any(tag.startswith("redox:") for tag in tags):
+        tags = tags + ("redox:no",)
+    return tags
+
+
+REACTION_AXIS_VALUES = {
+    "pattern": frozenset({
+        "single_displacement", "metathesis", "neutralization", "acid_base",
+        "hydrolysis", "decomposition", "combustion", "complexation",
+        "amphoteric_dissolution", "metal_redox", "oxidising_acid", "unclassified",
+    }),
+    "redox": frozenset({"yes", "no", "conditional"}),
+    "redox_process": frozenset({"electron_transfer", "disproportionation"}),
+    "driving_force": frozenset({
+        "gas", "precipitate", "weak_electrolyte", "weak_electrolyte_water",
+        "complex_formation",
+    }),
+    "medium": frozenset({"aqueous_solution", "non_aqueous_solution", "aqueous_or_gas", "unspecified"}),
+    "condition": frozenset({"heat", "exothermic"}),
+}
+
 #: Constants useful to callers that want to reason about a pair without rules.
 ACID_REACTIVE_METALS = frozenset(ACID_ION_BY_SYMBOL)
 WATER_REACTIVE_METALS = frozenset(WATER_METALS)
-ACTIVITY = dict(enumerate(ACTIVITY_ORDER))
+ACTIVITY = ACTIVITY_RANK

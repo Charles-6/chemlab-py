@@ -27,7 +27,7 @@ from chemcore.catalog import CATEGORIES, REAGENTS  # noqa: E402
 from chemcore.elements import ELEMENTS  # noqa: E402
 from chemcore.formula import elements_in, parse_formula  # noqa: E402
 from chemcore.intensity import ReactionIntensity  # noqa: E402
-from chemcore.reaction_classes import FAMILY_ORDER, REACTION_FAMILIES  # noqa: E402
+from chemcore.reaction_classes import FAMILY_ORDER, REACTION_AXIS_VALUES, REACTION_FAMILIES  # noqa: E402
 from chemcore.reactions import RULES, ReactionRule, families_for_pair  # noqa: E402
 from chemcore.species import (  # noqa: E402
     SPECIES,
@@ -68,12 +68,14 @@ RULE_KIND_LABELS = {
     "degas": "脱气",
     "precipitate": "Ksp 沉淀",
     "combustion": "燃烧",
+    "hydrolysis": "水解",
+    "decomposition": "分解",
 }
 RULE_KIND_ORDER = (
     "metal_acid", "metal_water", "carbonate_acid", "sulfite_acid",
     "sulfide_acid", "oxide_acid", "hydroxide_acid", "oxalate_acid",
     "phosphate_acid", "fluoride_acid", "base", "displacement", "degas",
-    "precipitate", "combustion",
+    "precipitate", "combustion", "hydrolysis", "decomposition",
 )
 FAMILY_LABELS = {family.id: family.label for family in REACTION_FAMILIES.values()}
 INTENSITY_LABELS = {intensity.value: intensity.label for intensity in ReactionIntensity}
@@ -110,6 +112,9 @@ FIELD_LABELS = {
     "ksp": "Ksp ksp",
     "family": "反应家族 family",
     "intensity": "烈度 intensity",
+    "classifications": "交叉分类 axes",
+    "competition_group": "竞争反应组 competition_group",
+    "heat_j_per_mol": "放热参数 J/mol heat_j_per_mol",
 }
 SUB_DIGITS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 SUP_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -453,6 +458,8 @@ def _logic_review_rows() -> tuple[list[dict], dict]:
 
     used_families = {rule.family for rule in RULES}
     for family_id in sorted(family_ids - used_families):
+        if REACTION_FAMILIES[family_id].execution_mode == "equilibrium":
+            continue
         add("review", "家族覆盖", family_id, "有家族定义但没有具体规则", "检查是否是有意预留", source="chemcore/reaction_classes.py")
 
     # Whole-model checks are shown as rows so the review tab remains auditable.
@@ -595,6 +602,7 @@ def build_data() -> dict:
             str(part) for part in (
                 rule.id, rule.name, rule.kind, RULE_KIND_LABELS.get(rule.kind, ""),
                 rule.family, FAMILY_LABELS.get(rule.family, ""),
+                " ".join(rule.classifications), rule.competition_group or "",
                 rule.intensity.value, rule.intensity.label,
                 equation, rule.note, condition, " ".join(rule_species_text),
                 " ".join(sorted(rule_elements)),
@@ -684,6 +692,8 @@ def build_data() -> dict:
         "rule_kind_order": list(RULE_KIND_ORDER),
         "family_labels": FAMILY_LABELS,
         "family_order": list(FAMILY_ORDER),
+        "family_execution_modes": {key: family.execution_mode for key, family in REACTION_FAMILIES.items()},
+        "reaction_axis_values": {axis: sorted(values) for axis, values in REACTION_AXIS_VALUES.items()},
         "intensity_labels": INTENSITY_LABELS,
         "intensity_order": list(INTENSITY_ORDER),
         "field_labels": FIELD_LABELS,

@@ -52,6 +52,9 @@ class ReactionRule:
     # Intrinsic severity is a chemical-rule prior. Events combine it with
     # conditions and observed progress to obtain their effective intensity.
     intensity: ReactionIntensity = ReactionIntensity.MODERATE
+    classifications: tuple[str, ...] = ()
+    competition_group: str | None = None
+    heat_j_per_mol: float = 0.0
 
     @property
     def execution_mode(self) -> str:
@@ -69,6 +72,7 @@ class ReactionEvent:
     intensity: ReactionIntensity = ReactionIntensity.MODERATE
     family: str = "generic"
     intrinsic_intensity: ReactionIntensity = ReactionIntensity.MODERATE
+    classifications: tuple[str, ...] = ()
 
     @property
     def progress(self) -> str:
@@ -83,6 +87,7 @@ class ReactionEvent:
 class ReactionReport:
     events: list[ReactionEvent] = field(default_factory=list)
     gas_rate_mol_s: float = 0.0
+    heat_j: float = 0.0
 
     @property
     def active(self) -> bool:

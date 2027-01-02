@@ -125,6 +125,10 @@ def reconcile(vessel, dt: float = 0.0, *, atmosphere: str = "air") -> VesselStat
             sealed=vessel.sealed,
             atmosphere=atmosphere,
         )
+        if report.heat_j > 0:
+            thermal_mass = max(vessel.mass_g, vessel.volume_ml)
+            heat_capacity = vessel.definition.heat_capacity_j_per_k + thermal_mass * 4.0
+            vessel.temp_c = min(700.0, vessel.temp_c + report.heat_j / max(1.0, heat_capacity))
 
     equilibrium = solve(vessel.contents, vessel.volume_ml, vessel.temp_c)
 

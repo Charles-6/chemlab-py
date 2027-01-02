@@ -56,17 +56,19 @@ from .reaction_classes import (
     FAMILY_ORDER,
     COMPLEX_SUBSTRATE,
     species_profile,
+    classifications_for_family,
 )
 from .inorganic import (
     ACID_ION_BY_SYMBOL,
     ACTIVITY_ORDER,
-    DISPLACEMENT_IONS,
-    DISPLACEMENT_METALS,
     ELEMENT_SPECIES,
     HYDROXIDE_KSP,
     SALT_1TO1,
     SOLID_META,
     WATER_METALS,
+    ACTIVITY_RANK,
+    aqueous_metal_displaces,
+    metal_ahead_of_hydrogen,
 )
 from .species import SPECIES, SYSTEM_BY_ID
 
@@ -88,8 +90,9 @@ _BASE_RULES: tuple[ReactionRule, ...] = (
     ),
     ReactionRule(
         "calcite_hcl", "Carbonate attacked by acid", "carbonate_acid",
-        solid="caco3(s)", ion="ca2+", also="h2co3", h_per_mol=2.0, max_ph=5.8,
-        rate=0.030, note="CaCO3 + 2 H+ -> Ca2+ + H2CO3 -> CO2 + H2O",
+        solid="caco3(s)", ion="ca2+", gas="co2(g)", gas_per_mol=1.0,
+        h_per_mol=2.0, max_ph=5.8,
+        rate=0.030, note="CaCO3 + 2 H+ -> Ca2+ + CO2 + H2O",
         family="acid_carbonate", intensity=ReactionIntensity.MODERATE,
     ),
     ReactionRule(
@@ -136,6 +139,11 @@ _PASSIVATED_SOLIDS = frozenset(
     sid for sid in (ELEMENT_SPECIES.get(s) for s in ("Al", "Fe", "Cr", "Ni"))
     if sid is not None
 )
+_NITRIC_COMPETITIVE_METALS = frozenset(
+    ELEMENT_SPECIES[symbol]
+    for symbol in ACTIVITY_ORDER[:ACTIVITY_ORDER.index("H")]
+    if symbol in ELEMENT_SPECIES and symbol in ACID_ION_BY_SYMBOL
+)
 
 
 def _extent(
@@ -174,6 +182,11 @@ def _extent(
         # Al/Fe/Cr/Ni are passivated by concentrated nitric acid.
         return 0.0
 
+    # Active metals have explicit competing nitric-acid branches below. Do not
+    # also run the generic non-oxidising-acid hydrogen rule for those metals.
+    if rule.family == "metal_acid" and rule.solid in _NITRIC_COMPETITIVE_METALS and nitrate_molarity > 1e-8:
+        return 0.0
+
     if rule.max_ph is not None and ph > rule.max_ph:
         return 0.0
     if rule.min_ph is not None and ph < rule.min_ph:
@@ -197,7 +210,7 @@ def _extent(
         if rule.base_per_mol <= 0:
             return 0.0
         limit = min(limit, max(0.0, hydroxide_mol) / rule.base_per_mol)
-    elif rule.execution_mode == "metal_water":
+    elif rule.execution_mode in {"metal_water", "hydrolysis", "decomposition"}:
         pass
     elif rule.execution_mode == "combustion":
         if rule.partner_coeff <= 0:
@@ -243,6 +256,41 @@ def apply(
     acid_left = max(0.0, proton_capacity)
     base_left = hydroxide_mol
     nitrate_molarity = contents.get("no3-", 0.0) / volume_l if volume_l > 0 else 0.0
+    # Competitive branches are proposed from one common snapshot and then
+    # scaled together against shared metal, proton and nitrate inventories.
+    grouped: dict[str, list[ReactionRule]] = {}
+    for candidate in RULES:
+        if candidate.competition_group:
+            grouped.setdefault(candidate.competition_group, []).append(candidate)
+    proposed: dict[str, float] = {}
+    for candidates in grouped.values():
+        for candidate in candidates:
+            metal_mol = contents.get(candidate.solid or "", 0.0)
+            partner_mol = contents.get(candidate.partner_ion or "", 0.0)
+            proposed[candidate.id] = _extent(
+                candidate, solid_mol=metal_mol, ph=ph,
+                proton_capacity=acid_left, hydroxide_mol=base_left,
+                partner_mol=partner_mol, grind_factor=grind_factor, dt=dt,
+                temperature_c=temperature_c,
+                partner_molarity=partner_mol / volume_l if volume_l else 0.0,
+                nitrate_molarity=nitrate_molarity,
+            )
+        amount = sum(proposed[c.id] for c in candidates)
+        metal_available = max((contents.get(c.solid or "", 0.0) for c in candidates), default=0.0)
+        if amount > metal_available and amount > 0:
+            factor = metal_available / amount
+            for c in candidates:
+                proposed[c.id] *= factor
+    total_h = sum(proposed[c.id] * c.h_per_mol for cs in grouped.values() for c in cs)
+    total_nitrate = sum(proposed[c.id] * c.partner_coeff for cs in grouped.values() for c in cs if c.partner_ion == "no3-")
+    shared_factor = 1.0
+    if total_h > acid_left and total_h > 0:
+        shared_factor = min(shared_factor, acid_left / total_h)
+    nitrate_available = max(0.0, contents.get("no3-", 0.0))
+    if total_nitrate > nitrate_available and total_nitrate > 0:
+        shared_factor = min(shared_factor, nitrate_available / total_nitrate)
+    if shared_factor < 1.0:
+        proposed = {rule_id: extent * shared_factor for rule_id, extent in proposed.items()}
     for rule in RULES:
         if rule.execution_mode == "precipitate":
             continue
@@ -279,6 +327,7 @@ def apply(
                         temperature_c=temperature_c,
                     ),
                     intrinsic_intensity=rule.intensity, family=rule.family,
+                    classifications=rule.classifications,
                 )
             )
             report.gas_rate_mol_s += extent * rule.gas_per_mol / dt
@@ -289,7 +338,7 @@ def apply(
         solid_mol = contents.get(rule.solid or "", 0.0)
         partner_mol = contents.get(rule.partner_ion or "", 0.0) + ambient_available.get(rule.partner_ion or "", 0.0)
         partner_molarity = partner_mol / volume_l if volume_l > 0 else 0.0
-        extent = _extent(
+        extent = proposed.get(rule.id) if rule.competition_group else _extent(
             rule,
             solid_mol=solid_mol,
             ph=ph,
@@ -302,6 +351,12 @@ def apply(
             partner_molarity=partner_molarity,
             nitrate_molarity=nitrate_molarity,
         )
+        if rule.competition_group:
+            extent = min(extent, solid_mol)
+            if rule.h_per_mol > 0:
+                extent = min(extent, acid_left / rule.h_per_mol)
+            if rule.partner_ion and rule.partner_coeff > 0:
+                extent = min(extent, partner_mol / rule.partner_coeff)
         if extent <= 1e-12:
             continue
 
@@ -341,6 +396,7 @@ def apply(
             gas_mol = extent * rule.gas_per_mol
             contents[rule.gas] = contents.get(rule.gas, 0.0) + gas_mol
             report.gas_rate_mol_s += gas_mol / dt
+        report.heat_j += max(0.0, -rule.heat_j_per_mol) * extent
 
         report.events.append(
             ReactionEvent(
@@ -350,6 +406,7 @@ def apply(
                     temperature_c=temperature_c,
                 ),
                 intrinsic_intensity=rule.intensity, family=rule.family,
+                classifications=rule.classifications,
             )
         )
 
@@ -418,6 +475,7 @@ def precipitate(contents: dict[str, float], volume_ml: float) -> list[ReactionEv
                 rule.id, rule.name, extent, note=rule.note,
                 intensity=rule.intensity, intrinsic_intensity=rule.intensity,
                 family=rule.family,
+                classifications=rule.classifications,
             )
         )
     return events
@@ -435,18 +493,20 @@ def describe(rule_id: str) -> str:
 # ---------------------------------------------------------------------------
 def _generated_rules() -> list[ReactionRule]:
     rules: list[ReactionRule] = []
-    rank = {symbol: index for index, symbol in enumerate(ACTIVITY_ORDER)}
+    rank = ACTIVITY_RANK
     skip_pairs = {("Zn", "cu2+"), ("Fe", "cu2+")}
 
     # metal + acid (skip Zn/Fe: the original rules above cover them)
     for symbol, ion_id in ACID_ION_BY_SYMBOL.items():
         if symbol in ("Zn", "Fe"):
             continue
+        if not metal_ahead_of_hydrogen(symbol):
+            continue
         solid_id = ELEMENT_SPECIES.get(symbol)
         if solid_id is None or ion_id not in SPECIES:
             continue
         charge = SPECIES[ion_id].charge
-        fast = symbol in {"Li", "Na", "K", "Rb", "Cs", "Ca", "Sr", "Ba"}
+        fast = rank[symbol] < rank.get("Mg", len(rank))
         rules.append(
             ReactionRule(
                 f"{symbol.lower()}_acid",
@@ -541,9 +601,9 @@ def _generated_rules() -> list[ReactionRule]:
                     f"{name} + acid",
                     "carbonate_acid",
                     solid=solid_id, ion=cation, ion_coeff=float(c_count),
-                    also="h2co3", also_coeff=float(a_count),
+                    gas="co2(g)", gas_per_mol=float(a_count),
                     h_per_mol=2.0 * a_count, max_ph=5.8, rate=0.030,
-                    note=f"{formula} + {2 * a_count} H+ -> {c_count} cation + H2CO3",
+                    note=f"{formula} + {2 * a_count} H+ -> {c_count} cation + {a_count} CO2 + {a_count} H2O",
                     family="acid_carbonate", intensity=ReactionIntensity.MODERATE,
                 )
             )
@@ -616,10 +676,14 @@ def _generated_rules() -> list[ReactionRule]:
 
     # cementation (skip the two original Zn/Fe + Cu2+ rules)
     ion_element = {
-        "cu2+": "Cu", "ag+": "Ag", "pb2+": "Pb", "sn2+": "Sn", "ni2+": "Ni",
-        "co2+": "Co", "cd2+": "Cd", "hg2+": "Hg", "fe2+": "Fe", "zn2+": "Zn",
+        ion_id: symbol for symbol, ion_id in ACID_ION_BY_SYMBOL.items()
+        if ion_id in SPECIES and symbol in rank and symbol in ELEMENT_SPECIES
     }
-    for metal in DISPLACEMENT_METALS:
+    aqueous_metals = (
+        symbol for symbol in ACTIVITY_ORDER
+        if symbol != "H" and symbol not in WATER_METALS
+    )
+    for metal in aqueous_metals:
         ion_id = ACID_ION_BY_SYMBOL.get(metal, "cu2+" if metal == "Cu" else None)
         if ion_id is None or ion_id not in SPECIES or metal not in rank:
             continue
@@ -627,13 +691,12 @@ def _generated_rules() -> list[ReactionRule]:
         solid_m = ELEMENT_SPECIES.get(metal)
         if solid_m is None:
             continue
-        for partner_id in DISPLACEMENT_IONS:
-            target = ion_element.get(partner_id)
+        for partner_id, target in ion_element.items():
             if target is None or partner_id not in SPECIES or target not in rank:
                 continue
             if (metal, partner_id) in skip_pairs:
                 continue
-            if rank[metal] >= rank[target]:
+            if not aqueous_metal_displaces(metal, target):
                 continue
             charge_x = SPECIES[partner_id].charge
             coeff = charge_m / charge_x
@@ -654,7 +717,9 @@ def _generated_rules() -> list[ReactionRule]:
             )
 
     # Fe(III) redox: M + n Fe3+ -> M^n+ + n Fe2+
-    for metal in ["Mg", "Al", "Mn", "Zn", "Cr", "Fe", "Cd", "Co", "Ni", "Sn", "Pb", "Cu"]:
+    for metal in ACTIVITY_ORDER[:rank.get("Cu", len(ACTIVITY_ORDER)) + 1]:
+        if metal == "H" or metal in WATER_METALS:
+            continue
         ion_id = ACID_ION_BY_SYMBOL.get(metal, "cu2+" if metal == "Cu" else None)
         solid_id = ELEMENT_SPECIES.get(metal)
         if ion_id is None or solid_id is None or "fe3+" not in SPECIES:
@@ -807,6 +872,59 @@ def _supplement_rules() -> list[ReactionRule]:
             )
         )
 
+    # Dilute nitric acid has competing reduction products.  These branches
+    # share one metal/proton/nitrate pool and are allocated together in apply.
+    nitric_products = (
+        ("h2", "Hydrogen", "h2(g)", 0.0, 1.0, None, 0.0, 2.0, 0.022),
+        ("no", "Nitric oxide", "no(g)", 1.0 / 3.0, 1.0 / 3.0, None, 0.0, 4.0 / 3.0, 0.018),
+        ("n2", "Nitrogen", "n2(g)", 1.0 / 5.0, 1.0 / 10.0, None, 0.0, 6.0 / 5.0, 0.006),
+        ("nh4", "Ammonium", None, 1.0 / 8.0, 0.0, "nh4+", 1.0 / 8.0, 10.0 / 8.0, 0.004),
+    )
+    nitric_metals = (
+        symbol for symbol in ACTIVITY_ORDER[:ACTIVITY_ORDER.index("H")]
+        if symbol in ELEMENT_SPECIES and symbol in ACID_ION_BY_SYMBOL
+    )
+    for symbol in nitric_metals:
+        solid = ELEMENT_SPECIES.get(symbol)
+        ion = ACID_ION_BY_SYMBOL.get(symbol)
+        if solid is None or ion is None or ion not in SPECIES:
+            continue
+        charge = SPECIES[ion].charge
+        for product_id, label, gas, nitrate_per_metal, gas_per_metal, co_ion, co_coeff, h_per_metal, rate in nitric_products:
+            if gas is not None and gas not in SPECIES:
+                continue
+            rules.append(ReactionRule(
+                f"{symbol.lower()}_dilute_hno3_{product_id}",
+                f"{symbol} + dilute nitric acid -> {label}",
+                "metal_acid", solid=solid, ion=ion,
+                partner_ion="no3-", partner_coeff=nitrate_per_metal * charge / 2.0,
+                partner_min_molarity=0.01, partner_max_molarity=1.5,
+                gas=gas, gas_per_mol=gas_per_metal * charge / 2.0,
+                co_ion=co_ion, co_ion_coeff=co_coeff * charge / 2.0,
+                h_per_mol=h_per_metal * charge / 2.0, max_ph=4.5,
+                rate=rate, competition_group=f"{symbol.lower()}_dilute_hno3",
+                note=f"Competing dilute HNO3 reduction branch: {label}",
+                family="oxidising_acid", intensity=ReactionIntensity.VIGOROUS,
+            ))
+
+    # Sequential peroxide chemistry: hydrolysis releases heat and H2O2;
+    # the product then decomposes faster as temperature rises.
+    rules.append(ReactionRule(
+        "sodium_peroxide_hydrolysis", "Sodium peroxide hydrolysis", "hydrolysis",
+        solid="na2o2(s)", ion="na+", ion_coeff=2.0,
+        also="h2o2", also_coeff=1.0, co_ion="oh-", co_ion_coeff=2.0,
+        rate=0.045, heat_j_per_mol=-45000.0,
+        note="Na2O2 + 2 H2O -> 2 Na+ + 2 OH- + H2O2",
+        family="peroxide_hydrolysis", intensity=ReactionIntensity.VIGOROUS,
+    ))
+    rules.append(ReactionRule(
+        "hydrogen_peroxide_decomposition", "Hydrogen peroxide decomposition", "decomposition",
+        solid="h2o2", gas="o2(g)", gas_per_mol=0.5,
+        min_temp_c=30.0, rate=0.035, heat_j_per_mol=-98000.0,
+        note="2 H2O2 -> 2 H2O + O2",
+        family="peroxide_decomposition", intensity=ReactionIntensity.VIGOROUS,
+    ))
+
     # -- combustion in oxygen (requires heating) ---------------------------
     combustion = (
         # id, name, fuel, O2 per fuel, gas product, gas per fuel,
@@ -922,14 +1040,15 @@ def _supplement_rules() -> list[ReactionRule]:
 
 
 _SUPPLEMENT_RULES = tuple(_supplement_rules())
+RULES: tuple[ReactionRule, ...] = tuple(
+    replace(rule, classifications=classifications_for_family(rule.family))
+    for rule in (_BASE_RULES + tuple(_generated_rules()) + _SUPPLEMENT_RULES)
+)
 PRECIPITATION_RULES: tuple[ReactionRule, ...] = tuple(
     sorted(
-        (rule for rule in _SUPPLEMENT_RULES if rule.execution_mode == "precipitate"),
+        (rule for rule in RULES if rule.execution_mode == "precipitate"),
         key=lambda rule: rule.ksp if rule.ksp is not None else 0.0,
     )
-)
-RULES: tuple[ReactionRule, ...] = (
-    _BASE_RULES + tuple(_generated_rules()) + _SUPPLEMENT_RULES
 )
 RULES_BY_FAMILY: dict[str, tuple[ReactionRule, ...]] = {
     family: tuple(rule for rule in RULES if rule.family == family)
@@ -1052,6 +1171,12 @@ def families_for_pair(left_species: str, right_species: str) -> tuple[str, ...]:
             valid = metal is not None and metal.element in _METAL_WATER_ELEMENTS
         elif family_id == "amphoteric_base":
             valid = True
+        elif family_id == "peroxide_hydrolysis":
+            valid = ("peroxide" in left.classes and "water" in right.classes) or (
+                "peroxide" in right.classes and "water" in left.classes
+            )
+        elif family_id == "neutralization":
+            valid = True  # Equilibrium acid/base chemistry, not a kinetic rule.
         elif family_id.startswith("acid_"):
             valid = True
         elif family_id == "metal_displacement":
