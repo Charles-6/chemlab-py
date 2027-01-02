@@ -126,7 +126,11 @@ _SPECIES: tuple[Species, ...] = (
     Species("co2(g)", "CO2", "Carbon dioxide", 44.009, 0, Phase.GAS),
     Species("h2(g)", "H2", "Hydrogen", 2.016, 0, Phase.GAS, hazard="flammable"),
     Species("h2o(g)", "H2O", "Water vapour", 18.015, 0, Phase.GAS),
-    Species("air", "Air", "Air", 28.97, 0, Phase.GAS),
+    Species("n2(g)", "N2", "Nitrogen", 28.014, 0, Phase.GAS),
+    Species("o2(g)", "O2", "Oxygen", 31.998, 0, Phase.GAS),
+    # Kept as a pressure-bearing mixture species for compatibility with the
+    # headspace model; its representative composition is declared below.
+    Species("air", "N2/O2/H2O/CO2", "Humid air (simplified mixture)", 28.65, 0, Phase.GAS),
 )
 
 SPECIES: dict[str, Species] = {s.id: s for s in _SPECIES}
@@ -186,7 +190,17 @@ SOLUBILITY_BY_SOLID: dict[str, Solubility] = {s.solid: s for s in SOLUBILITIES}
 STRONG_IONS = frozenset({"na+", "k+", "cl-", "no3-", "mno4-", "ag+", "ca2+", "zn2+", "mn2+"})
 
 # Gases that can be in the headspace and (partly) in solution.
-GASES = frozenset({"co2(g)", "h2(g)", "h2o(g)", "air"})
+GASES = frozenset({"co2(g)", "h2(g)", "h2o(g)", "n2(g)", "o2(g)", "air"})
+
+# Representative humid air at 25 °C and about 50% relative humidity.  This
+# is a deliberately simplified mixture: argon and other trace gases are
+# folded into nitrogen/oxygen.  Values are mole fractions and sum to one.
+AIR_COMPOSITION: tuple[tuple[str, float], ...] = (
+    ("n2(g)", 0.7775),
+    ("o2(g)", 0.2063),
+    ("h2o(g)", 0.0158),
+    ("co2(g)", 0.0004),
+)
 
 # Henry constants, mol/(L * kPa) at 25 degC for dissolved-gas partitioning.
 HENRY: dict[str, float] = {
